@@ -18,7 +18,7 @@ Node.js 22.12 or newer.
 npm run typecheck
 npm test                 # unit tests (vitest)
 npm run build:release    # dist/ is committed and must be this build
-npm run e2e:mock         # hermetic browser suite, about 20 minutes
+npm run e2e:mock         # hermetic browser suite: about 45 minutes, or about 20 with `-- --workers=3`
 ```
 
 - **`dist/` is committed.** It is the exact bundle that ships to the Chrome Web

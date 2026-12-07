@@ -12,9 +12,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# The runner image is pinned: the Playwright version in package.json has to
+# support it, so move both together.
 jobs:
   checks:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -30,8 +32,8 @@ jobs:
         run: git diff --exit-code -- dist
 
   e2e:
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -43,7 +45,9 @@ jobs:
       # Deterministic suite: the release build of the extension in Chromium,
       # with every platform served by the local mock (no network, no
       # accounts). The live specs skip themselves unless PERMGUARD_LIVE is set.
-      - run: npx playwright test --trace off
+      # Each worker gets its own browser and its own mock server; one worker
+      # alone takes about 45 minutes.
+      - run: npx playwright test --trace off --workers=2
         env:
           CI: "1"
       - uses: actions/upload-artifact@v4
