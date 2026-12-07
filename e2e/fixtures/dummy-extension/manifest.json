@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Revoke Test Fixture App",
+  "version": "9.9.9",
+  "description": "A throwaway extension loaded only during e2e tests so chrome.management.getAll() returns a deterministic, non-empty result.",
+  "permissions": ["storage", "tabs"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "background.js"
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "name": "revoke-ext",
+  "version": "1.2.2",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite build --watch",
+    "build": "vite build",
+    "build:release": "RELEASE=1 vite build",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
+    "test": "vitest run",
+    "package": "npm run build:release && node scripts/package-release.mjs",
+    "capture:store": "npm run build:release && node e2e/capture-store.mjs",
+    "e2e": "playwright test",
+    "e2e:headed": "HEADED=1 playwright test",
+    "e2e:ui": "playwright test --ui",
+    "e2e:fast": "SKIP_BUILD=1 playwright test",
+    "e2e:live": "HEADED=1 PERMGUARD_LIVE=1 playwright test live.spec.ts",
+    "e2e:validate": "HEADED=1 PERMGUARD_LIVE=1 playwright test validate.spec.ts",
+    "e2e:revoke": "HEADED=1 PERMGUARD_LIVE=1 playwright test revoke.spec.ts",
+    "e2e:profile": "npm run build && node e2e/open-profile.mjs",
+    "e2e:repair": "node e2e/repair-profile.mjs",
+    "e2e:reset": "node e2e/reset-cache.mjs",
+    "e2e:report": "playwright show-report",
+    "e2e:mock": "playwright test e2e/mock"
+  },
+  "dependencies": {
+    "lucide-react": "^0.469.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.60.0",
+    "@types/chrome": "^0.0.290",
+    "@types/node": "^22.20.7",
+    "@types/react": "^18.3.1",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5",
+    "vitest": "^5.1.2"
+  }
+}

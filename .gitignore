@@ -1,0 +1,29 @@
+node_modules/
+
+*.zip
+/releases/
+.DS_Store
+
+# Playwright
+/test-results/
+/playwright-report/
+/blob-report/
+/.pw-profile/
+.pw-profile*/
+# e2e output may contain real account data (app names, screenshots)
+e2e/.shots/
+
+# Secrets and captures that must never be committed
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.har
+*.crx
+
+# Local tooling output
+coverage/
+*.log
+.vscode/
+.idea/

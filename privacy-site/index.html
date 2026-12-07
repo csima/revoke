@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Revoke Privacy Policy</title>
+  <meta name="description" content="Privacy policy for the Revoke Chrome extension — what data it handles and where it goes.">
+  <style>
+    :root { --teal: #0E9A8B; --teal-dark: #0b7d71; --ink: #1f2937; --muted: #5b6573; --line: #e5e9ee; --bg: #f7f9fa; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink);
+      font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      line-height: 1.6; font-size: 16px; }
+    .header { background: linear-gradient(135deg, #18C2B0 0%, #0E9A8B 100%); color: #fff; padding: 40px 0; }
+    .wrap { max-width: 760px; margin: 0 auto; padding: 0 24px; }
+    .header .wrap { display: flex; align-items: center; gap: 16px; }
+    .badge { width: 56px; height: 56px; border-radius: 14px; background: rgba(255,255,255,0.16);
+      display: flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+    .badge svg { width: 32px; height: 32px; }
+    .header h1 { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: -0.4px; }
+    .header p { margin: 4px 0 0; opacity: 0.92; font-size: 14px; }
+    main { padding: 36px 0 64px; }
+    h2 { font-size: 20px; margin: 34px 0 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+    h2:first-of-type { border-top: none; padding-top: 0; }
+    h3 { font-size: 16px; margin: 22px 0 6px; color: var(--teal-dark); }
+    a { color: var(--teal-dark); }
+    ul { padding-left: 22px; }
+    li { margin: 4px 0; }
+    code { background: #eef2f3; padding: 1px 5px; border-radius: 4px; font-size: 14px; }
+    table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 14px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; }
+    .updated { color: var(--muted); font-size: 14px; }
+    footer { color: var(--muted); font-size: 13px; padding: 24px 0 48px; }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <div class="wrap">
+      <div class="badge">
+        <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <rect x="5" y="10" width="14" height="10" rx="2" fill="#fff"/>
+          <path d="M8 10V8a4 4 0 0 1 8 0v2" stroke="#fff" stroke-width="2" fill="none"/>
+          <circle cx="12" cy="14" r="1.6" fill="#0E9A8B"/>
+        </svg>
+      </div>
+      <div>
+        <h1>Revoke Privacy Policy</h1>
+        <p class="updated">Last updated: December 2026</p>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <p>Revoke (“the extension”) helps you review and revoke third-party access to your accounts. This policy describes what data the extension handles and where it goes.</p>
+
+    <h2>Summary</h2>
+    <ul>
+      <li>Revoke has <strong>no backend servers</strong> and <strong>no Revoke user accounts</strong>.</li>
+      <li>Your app list, notes, audit log, and settings are stored <strong>only in your browser</strong> via <code>chrome.storage.local</code>.</li>
+      <li><strong>Optional</strong> AI features send data to <strong>Google Gemini</strong> only when you add your own API key and enable AI.</li>
+      <li>Sync and revoke open platform settings pages in <strong>background tabs</strong> in your browser. Revoke never signs in for you: it does not ask for, store, type, or receive your passwords. If you are signed out of a platform it shows a <strong>Sign In</strong> button and you sign in yourself.</li>
+    </ul>
+
+    <h2>Data stored locally</h2>
+    <p>On your device, Revoke may store:</p>
+    <ul>
+      <li>Names and metadata of connected apps and Chrome extensions (platform, risk level, scopes when available, notes you add).</li>
+      <li>Sync and revoke history (audit log).</li>
+      <li>Extension settings (e.g. Gemini API key, model name, the Google account labels you add for multi-account sync, bug-report email).</li>
+      <li>Debug logs you generate from the side panel (for troubleshooting).</li>
+    </ul>
+    <p>This data stays in your Chrome profile unless you uninstall the extension or clear extension storage.</p>
+
+    <h2>Network activity</h2>
+    <h3>Platform websites</h3>
+    <p>To sync or revoke, Revoke navigates to official settings URLs (Google Account connections, GitHub applications, LinkedIn permitted services, Facebook Apps and Websites, Microsoft consent manager, X connected apps, Discord Authorized Apps, etc.) and runs scripts <strong>on those pages in your browser</strong> to read or click UI elements. Traffic is between <strong>your browser and those sites</strong>, not through a Revoke server.</p>
+    <h3>Google Gemini (optional)</h3>
+    <p>If you enable AI and provide a <strong>Gemini API key</strong>:</p>
+    <ul>
+      <li>Screenshots of the <strong>platform settings tab Revoke opened</strong> (not your other tabs) and prompts may be sent to <strong>Google’s Generative Language API</strong> (<code>generativelanguage.googleapis.com</code>) to navigate or extract app lists when deterministic scraping is insufficient. Those screenshots show whatever that settings page shows, such as the names of your connected apps and your account name.</li>
+      <li>The AI can only click, scroll and move between pages of that platform’s own site. It cannot type and is never given credentials.</li>
+      <li>Your API key is stored locally and sent only to Google as part of those API requests.</li>
+      <li>Revoke does not operate a proxy; Google’s terms and privacy policy apply to that processing.</li>
+    </ul>
+    <p>You can use Revoke without AI by leaving the API key empty; data-first sync does not call Gemini.</p>
+    <h3>Bug reports</h3>
+    <p>The “Report a bug” flow builds an email on your device (<code>mailto:</code>). Debug text is <strong>sanitized</strong>: API keys, screenshots, account emails, tokens and the names of your connected apps and extensions are removed or replaced, and the dialog lists what was checked and removed. If you used the optional AI, its notes about what it saw on screen are free text — skim them before sending. Nothing is uploaded automatically to Revoke.</p>
+
+    <h2>Permissions</h2>
+    <table>
+      <thead><tr><th>Permission</th><th>Purpose</th></tr></thead>
+      <tbody>
+        <tr><td><code>storage</code></td><td>Save app list, settings, audit log locally</td></tr>
+        <tr><td><code>sidePanel</code></td><td>Show the Revoke UI</td></tr>
+        <tr><td><code>tabs</code></td><td>Open platform settings pages for sync/revoke</td></tr>
+        <tr><td><code>scripting</code></td><td>Run page scripts to read app lists and revoke access</td></tr>
+        <tr><td><code>management</code></td><td>List and uninstall Chrome extensions you choose to revoke</td></tr>
+        <tr><td><code>debugger</code></td><td>Attach briefly for screenshots (optional AI) and reliable clicks on some sites; detached when done</td></tr>
+        <tr><td>Host permissions</td><td>Only the domains needed for supported platforms and the Gemini API (see <code>manifest.json</code>)</td></tr>
+      </tbody>
+    </table>
+    <p>Chrome may show a notice while the debugger is attached during sync, enrichment, or revoke.</p>
+
+    <h2>Data sharing</h2>
+    <p>Revoke does <strong>not</strong> sell or rent your data. We do not operate analytics or advertising SDKs in the extension.</p>
+    <p>Data leaves your device only when:</p>
+    <ul>
+      <li>You use optional Gemini (to Google, under your key), or</li>
+      <li>You use normal HTTPS to sign in or manage apps on each platform’s website, or</li>
+      <li>You send a bug-report email yourself.</li>
+    </ul>
+
+    <h2>Children</h2>
+    <p>Revoke is not directed at children under 13.</p>
+
+    <h2>Changes</h2>
+    <p>We may update this policy as the extension changes. The “Last updated” date will be revised accordingly.</p>
+
+    <h2>Contact</h2>
+    <p>For privacy questions, open an issue or contact address listed on the Chrome Web Store listing or project repository.</p>
+
+    <footer>© 2026 Revoke. This page mirrors <code>docs/PRIVACY.md</code> in the project repository.</footer>
+  </main>
+</body>
+</html>
