@@ -35,7 +35,7 @@ await page.getByTestId("app-root").waitFor();
 // 1) Empty state
 await page.screenshot({ path: resolve(shots, "1-initial.png") });
 
-// 2) Sync All -> chrome row resolves
+// 2) Sync -> chrome row resolves
 await page.getByTestId("sync-all").click();
 const chromeRow = page.getByTestId("sync-row-chrome");
 await chromeRow.waitFor();

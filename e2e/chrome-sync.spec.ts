@@ -1,13 +1,13 @@
 // The mock fixtures route every platform host to the local mock server, so
-// "Sync All" never touches the real internet.
+// a sync never touches the real internet.
 import { test, expect, clearStorage } from "./mock/fixtures";
 
-// This is the deterministic, offline "true e2e": clicking Sync All in the real
+// This is the deterministic, offline "true e2e": clicking Sync in the real
 // side panel drives the real background service worker, which calls the real
 // chrome.management API. The loaded dummy fixture extension guarantees at least
 // one app is found — no network or Gemini key required.
 test.describe("chrome extension sync", () => {
-  test("Sync All discovers the loaded extension via chrome.management", async ({ sidePanel }) => {
+  test("Sync discovers the loaded extension via chrome.management", async ({ sidePanel }) => {
     await clearStorage(sidePanel);
     await sidePanel.reload();
     await sidePanel.getByTestId("app-root").waitFor();
@@ -30,6 +30,11 @@ test.describe("chrome extension sync", () => {
     );
     await expect(fixtureRow).toBeVisible();
     // <all_urls> host permission => "Read/write all site data" => high risk.
-    await expect(fixtureRow).toContainText("high");
+    await expect(fixtureRow).toHaveAttribute("data-risk", "high");
+    await expect(sidePanel.locator('[data-testid="group-high"] [data-testid="app-row"][data-app-name="Revoke Test Fixture App"]')).toHaveCount(1);
+
+    // The sync is in the activity log.
+    await sidePanel.getByTestId("tab-audit").click();
+    await expect(sidePanel.locator('[data-testid="activity-row"][data-kind="sync"]').first()).toContainText("Synced Chrome");
   });
 });
