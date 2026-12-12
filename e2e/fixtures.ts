@@ -24,14 +24,14 @@ const HEADED = !!process.env.HEADED;
 // Browser build. We use bundled "chromium" (Chrome for Testing) because Chrome
 // stable (137+) no longer honors --load-extension. The automation flag is hidden
 // below so manual logins (Google etc.) into the persistent profile still work.
-const CHANNEL = process.env.PERMGUARD_CHANNEL || "chromium";
+const CHANNEL = process.env.REVOKE_CHANNEL || "chromium";
 
 // A persistent profile dir keeps logins (Google, GitHub, ...) across runs so you
 // can authenticate once and then iterate live platform syncs. Falls back to a
 // fresh throwaway profile per run when unset.
 function resolveUserDataDir(): string {
-  if (process.env.PERMGUARD_PROFILE) {
-    return resolve(process.env.PERMGUARD_PROFILE);
+  if (process.env.REVOKE_PROFILE) {
+    return resolve(process.env.REVOKE_PROFILE);
   }
   return mkdtempSync(resolve(tmpdir(), "revoke-e2e-"));
 }
@@ -52,7 +52,7 @@ export const test = base.extend<RevokeFixtures>({
   context: async ({ extraArgs }, use) => {
     const userDataDir = resolveUserDataDir();
     // Only persistent profiles can go stale; fresh temp dirs are always clean.
-    if (process.env.PERMGUARD_PROFILE) clearStaleExtensionCache(userDataDir);
+    if (process.env.REVOKE_PROFILE) clearStaleExtensionCache(userDataDir);
     const context = await chromium.launchPersistentContext(userDataDir, {
       channel: CHANNEL,
       headless: !HEADED,

@@ -13,7 +13,7 @@ const shots = resolve(__dirname, ".shots");
 mkdirSync(shots, { recursive: true });
 
 const context = await chromium.launchPersistentContext(mkdtempSync(resolve(tmpdir(), "revoke-shots-")), {
-  channel: process.env.PERMGUARD_CHANNEL || "chromium",
+  channel: process.env.REVOKE_CHANNEL || "chromium",
   headless: !process.env.HEADED,
   args: [
     `--disable-extensions-except=${ext},${dummy}`,

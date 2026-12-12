@@ -103,7 +103,7 @@ async function shot(page, name, store = true) {
 }
 
 const context = await chromium.launchPersistentContext(mkdtempSync(resolve(tmpdir(), "revoke-store-")), {
-  channel: process.env.PERMGUARD_CHANNEL || "chromium",
+  channel: process.env.REVOKE_CHANNEL || "chromium",
   headless: true,
   args: [
     `--disable-extensions-except=${ext},${dummy}`,

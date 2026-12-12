@@ -4,6 +4,11 @@ Revoke is a Chrome MV3 extension for auditing and revoking third-party app
 access across Google, GitHub, LinkedIn, Facebook, Microsoft, X, Discord, and
 installed Chrome extensions from one side panel.
 
+<p align="center">
+  <img src="store-assets/panel/01-dashboard-unified.png" width="300" alt="The Revoke side panel listing connected apps from every platform with their risk levels">
+  <img src="store-assets/panel/03-app-detail-permissions.png" width="300" alt="An app's detail view with its permissions, risk level and the Revoke Access button">
+</p>
+
 There is no app server. Settings, findings, audit history, and debug logs are
 stored in `chrome.storage.local`. Sync and revoke use deterministic DOM
 extractors. If you add a Gemini API key, a page that the extractors cannot read
@@ -374,26 +379,26 @@ hand once, then reuse that session:
 ```bash
 # 1) Open a headed browser and sign in manually (Chrome for Testing, not daily Chrome).
 npm run e2e:repair   # if you see "Something went wrong when opening your profile"
-PERMGUARD_LIVE_PLATFORM=discord npm run e2e:profile
+REVOKE_LIVE_PLATFORM=discord npm run e2e:profile
 
 # 2) Clear stale extension service-worker cache after rebuilding (optional).
-PERMGUARD_PROFILE=.pw-profile npm run e2e:reset
+REVOKE_PROFILE=.pw-profile npm run e2e:reset
 
 # 3) Reuse the saved profile for live sync.
-PERMGUARD_PROFILE=.pw-profile GEMINI_API_KEY=AIza... \
-  PERMGUARD_LIVE_PLATFORM=google npm run e2e:live
+REVOKE_PROFILE=.pw-profile GEMINI_API_KEY=AIza... \
+  REVOKE_LIVE_PLATFORM=google npm run e2e:live
 ```
 
 Additional opt-in checks:
 
 ```bash
 # Compare extension findings with an independent DOM oracle.
-PERMGUARD_PROFILE=.pw-profile GEMINI_API_KEY=AIza... \
-  PERMGUARD_LIVE_PLATFORM=google npm run e2e:validate
+REVOKE_PROFILE=.pw-profile GEMINI_API_KEY=AIza... \
+  REVOKE_LIVE_PLATFORM=google npm run e2e:validate
 
 # Destructive: revoke exactly one named app and verify it disappeared.
-PERMGUARD_PROFILE=.pw-profile GEMINI_API_KEY=AIza... \
-  PERMGUARD_LIVE_PLATFORM=google PERMGUARD_REVOKE_APP="Some Throwaway App" \
+REVOKE_PROFILE=.pw-profile GEMINI_API_KEY=AIza... \
+  REVOKE_LIVE_PLATFORM=google REVOKE_TARGET_APP="Some Throwaway App" \
   npm run e2e:revoke
 ```
 
@@ -401,11 +406,11 @@ Notes:
 
 - Tests use Chrome for Testing (`channel: chromium`) because recent Chrome
   stable builds no longer honor `--load-extension` in this setup.
-- `PERMGUARD_PROFILE` contains real login cookies and is gitignored. Treat it as
+- `REVOKE_PROFILE` contains real login cookies and is gitignored. Treat it as
   secret material.
 - `npm run e2e:live`, `npm run e2e:validate`, and `npm run e2e:revoke` set
-  `PERMGUARD_LIVE=1`; default test runs skip those specs.
-- Playwright fixtures call `resetExtensionCache` when `PERMGUARD_PROFILE` is set
+  `REVOKE_LIVE=1`; default test runs skip those specs.
+- Playwright fixtures call `resetExtensionCache` when `REVOKE_PROFILE` is set
   so rebuilt extension code loads without wiping login cookies.
 - `e2e:profile` runs `e2e:repair` first to avoid profile lock errors from
   force-killed test browsers.
