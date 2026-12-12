@@ -89,7 +89,7 @@ export function platformLabel(platform: string): string {
 }
 
 /** Platforms whose per-app permissions can be fetched on demand (detail pages). */
-export const ENRICHABLE = new Set(["google", "microsoft"]);
+export const ENRICHABLE = new Set(["google", "microsoft", "x"]);
 
 /** Display order: what needs attention first; "unknown" is unrated, so it sits above "low". */
 export const RISK_LEVELS = ["high", "medium", "unknown", "low"] as const;

@@ -2,7 +2,7 @@
 // Each app links to a detail page and/or has an inline "Revoke access" control.
 // Self-contained page function — see the note at the top of detail.ts.
 
-export type XOp = "list" | "state" | "revoke" | "revokeOnPage" | "confirm";
+export type XOp = "list" | "state" | "revoke" | "revokeOnPage" | "confirm" | "hrefs" | "detail";
 
 export function xPage(op: XOp, name?: string): any {
   const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -68,12 +68,34 @@ export function xPage(op: XOp, name?: string): any {
     return out;
   };
 
+  // The page itself has rendered — it is not a blank or half-loaded shell, is
+  // not still loading (no visible progress indicator) and is not reporting an
+  // error. Only then can "no apps listed" mean there are none.
+  const ready = () =>
+    document.readyState !== "loading" && location.pathname === "/settings/connected_apps" && !isLogin() &&
+    Array.from(document.querySelectorAll("h1,h2,[role='heading']")).some(e => text(e).trim() === "Connected apps") &&
+    !Array.from(document.querySelectorAll("[role='progressbar'], [aria-busy='true']")).some(el => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    }) &&
+    !/something went wrong|try again|(couldn.t|could not|failed to|unable to) load/i.test(document.body?.innerText || "");
+
   if (op === "list") {
     return (async () => {
       if (isLogin()) return { apps: [], accountEmail: null, pageTotal: null, needsLogin: true };
-      for (let i = 0; i < 12; i++) {
+      let previous = '', stable = 0, complete = false;
+      for (let i = 0; i < 40; i++) {
+        if (isLogin()) return { apps: [], needsLogin: true };
         window.scrollTo(0, document.body.scrollHeight);
-        await sleep(500);
+        const signature = JSON.stringify(anchorRows().map(r => [r.href, r.name]));
+        stable = signature === previous ? stable + 1 : 0; previous = signature;
+        if (ready() && stable >= 3 && (anchorRows().length || buttonRows().length || /haven.t authorized any|no connected apps/i.test(document.body.innerText))) { complete = true; break; }
+        await sleep(400);
+      }
+      if (!complete) return { apps: [], needsLogin: isLogin(), ready: false, error: 'X connected-app list did not finish rendering' };
+      const links = anchorRows();
+      if (links.some(r => new Set(links.filter(a => a.name === r.name).map(a => a.href)).size > 1)) {
+        return { apps: [], needsLogin: false, ready: false, error: 'X has ambiguous same-name grants; no partial scan was saved' };
       }
       const seen = new Set<string>();
       const apps: Array<{ name: string; iconUrl: string | null; href: string | null }> = [];
@@ -87,29 +109,39 @@ export function xPage(op: XOp, name?: string): any {
         seen.add(r.name);
         apps.push({ name: r.name, iconUrl: r.iconUrl, href: null });
       }
-      return { apps, accountEmail: null, pageTotal: null, needsLogin: isLogin() };
+      return { apps, accountEmail: null, pageTotal: null, needsLogin: isLogin(), ready: true };
     })();
   }
 
-  // The page itself has rendered — it is not a blank or half-loaded shell, is
-  // not still loading (no visible progress indicator) and is not reporting an
-  // error. Only then can "no apps listed" mean there are none.
-  const ready = () =>
-    document.readyState === "complete" && !isLogin() &&
-    !!document.querySelector("h1, h2, h3, [role='heading']") &&
-    !Array.from(document.querySelectorAll("[role='progressbar'], [aria-busy='true']")).some(el => {
-      const r = el.getBoundingClientRect();
-      return r.width > 0 && r.height > 0;
-    }) &&
-    !/something went wrong|try again|(couldn.t|could not|failed to|unable to) load/i.test(document.body?.innerText || "");
+  if (op === "hrefs") return Object.fromEntries(anchorRows().filter(r => anchorRows().filter(a => a.name === r.name).length === 1).map(r => [r.name, r.href]));
+  if (op === "detail") {
+    if (isLogin() || !/\/connected_apps\/[^/?#]+/.test(location.pathname)) return null;
+    const headings = Array.from(document.querySelectorAll('h1,h2,[role="heading"]'));
+    if (!headings.some(h => text(h).trim() === name) || !headings.some(h => text(h).trim() === 'Permissions')) return null;
+    const permissions = headings.find(h => text(h).trim() === 'Permissions')!;
+    const section = permissions.parentElement?.nextElementSibling;
+    if (!section) return null;
+    // OAuth2 grants use a granular list, with read-only "N more" controls.
+    // Expand all sections before returning scopes; never include revoke buttons.
+    const more = Array.from(section.querySelectorAll<HTMLElement>('button,[role="button"]')).filter(b => /^\d+ more$/i.test(text(b).trim()));
+    if (more.length) {
+      for (const button of more) button.click();
+      return null;
+    }
+    const granular = Array.from(section.querySelectorAll('li,[role="listitem"]')).map(e => text(e).trim()).filter(Boolean);
+    const scopes = granular.length ? [...new Set(granular)] : text(section).split('\n').map(s => s.trim()).filter(s => /^(read(?: and write)?(?: and direct messages)?|read, write(?:, and direct messages)?|read[- ]only)$/i.test(s));
+    return { scopes, authorizedDate: null };
+  }
 
   if (op === "state") {
     const present = anchorRows().some(r => r.name === name) || buttonRows().some(r => r.name === name);
-    return { needsLogin: isLogin(), rows: anchorRows().length + buttonRows().length, present, ready: ready() };
+    const ambiguous = new Set(anchorRows().filter(r => r.name === name).map(r => r.href)).size > 1 || buttonRows().filter(r => r.name === name).length > 1;
+    return { needsLogin: isLogin(), rows: anchorRows().length + buttonRows().length, present, ready: ready(), ambiguous };
   }
 
   if (op === "revoke") {
-    // Exact name match only: "Git" must never hit the "GitHub Desktop" row.
+    // Exact, unique name match only, on a complete list.
+    if (!ready() || new Set(anchorRows().filter(r => r.name === name).map(r => r.href)).size > 1 || buttonRows().filter(r => r.name === name).length > 1) return { notFound: true };
     const b = buttonRows().find(r => r.name === name);
     if (b) {
       b.btn.scrollIntoView({ block: "center" });
@@ -123,7 +155,7 @@ export function xPage(op: XOp, name?: string): any {
 
   if (op === "revokeOnPage") {
     // Only valid on a single app's detail page.
-    if (!/\/connected_apps\/[^/?#]+/.test(window.location.pathname)) return false;
+    if (!/\/connected_apps\/[^/?#]+/.test(window.location.pathname) || !Array.from(document.querySelectorAll('h1,h2,[role="heading"]')).some(h => text(h).trim() === name)) return false;
     const btn = Array.from(document.querySelectorAll("button, [role='button']")).find(b => {
       const t = (b.getAttribute("aria-label") || b.textContent || "").trim();
       return /revoke\s+(app\s+)?permissions?/i.test(t) || /^revoke access$/i.test(t);

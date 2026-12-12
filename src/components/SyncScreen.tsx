@@ -36,7 +36,7 @@ export function SyncScreen({ rows, navStatus, stopping, onDone, onHide, onStop, 
     ? "Revoke opens each platform's settings page in a background tab and reads the list. Nothing is changed."
     : needLogin.length || failed.length
       ? [
-          needLogin.length ? `${needLogin.map(r => platformLabel(r.platform)).join(", ")} need${needLogin.length === 1 ? "s" : ""} you to sign in first.` : "",
+          needLogin.length ? `${needLogin.map(r => platformLabel(r.platform)).join(", ")} need${needLogin.length === 1 ? "s" : ""} sign-in or account verification first.` : "",
           failed.length ? `${failed.map(r => platformLabel(r.platform)).join(", ")} couldn't be read.` : "",
           "Fix those, then retry just that platform.",
         ].filter(Boolean).join(" ")
@@ -81,7 +81,7 @@ export function SyncScreen({ rows, navStatus, stopping, onDone, onHide, onStop, 
                     {state === "pending" && r.queued && "Queued"}
                     {state === "skipped" && "Not synced — stopped"}
                     {state === "ok" && `${plural(r.synced, "app")} found`}
-                    {state === "needs-login" && "You're signed out, so there's nothing to read"}
+                    {state === "needs-login" && "Sign-in or account verification is required before this list can be read"}
                     {state === "wrong-page" && `Landed on ${r.pageTitle ? `"${r.pageTitle}"` : "an unexpected page"}`}
                     {state === "error" && (r.error || "Couldn't read this platform")}
                   </span>

@@ -29,6 +29,10 @@ export function githubPage(op: GithubOp, name?: string, kind?: GithubKind): any 
   const clean = (s: string | null | undefined) => (s || "").replace(/\s+/g, " ").trim();
   const okName = (n: string) => n.length >= 2 && n.length <= 80 && !SKIP.has(n.toLowerCase());
 
+  const isReauthDoc = (doc: Document, url: string) =>
+    /\/(?:sessions\/(?:sudo|verified-device)|sudo)(?:\/|$)/.test(new URL(url, "https://github.com").pathname) ||
+    /confirm access|sudo mode|verify your identity/i.test(doc.querySelector('h1,h2')?.textContent || "");
+
   const isLoginDoc = (doc: Document, url: string) =>
     /\/(login|session|sessions)(\/|\?|$)/.test(new URL(url, "https://github.com").pathname + "?") ||
     !!doc.querySelector("input[name='login'], input[name='password'], .auth-form");
@@ -97,7 +101,7 @@ export function githubPage(op: GithubOp, name?: string, kind?: GithubKind): any 
   // Fetch every page of one list (lists paginate with ?page=N).
   // `ready`: every page fetched was the list page itself (not a redirect to
   // somewhere else, not an empty shell), so "no rows" really means no apps.
-  const fetchList = async (k: GithubKind): Promise<{ needsLogin: boolean; rows: Row[]; ok: boolean; ready: boolean }> => {
+  const fetchList = async (k: GithubKind): Promise<{ needsLogin: boolean; rows: Row[]; ok: boolean; ready: boolean; needsReauth?: boolean }> => {
     const rows: Row[] = [];
     const seen = new Set<string>();
     const pathOf = (u: string) => { try { return new URL(u, location.href).pathname.replace(/\/+$/, ""); } catch { return ""; } };
@@ -109,6 +113,7 @@ export function githubPage(op: GithubOp, name?: string, kind?: GithubKind): any 
       catch { return { needsLogin: false, rows, ok: page > 1, ready: false }; }
       const html = await res.text();
       const doc = new DOMParser().parseFromString(html, "text/html");
+      if (isReauthDoc(doc, res.url || url)) return { needsLogin: false, needsReauth: true, rows: [], ok: false, ready: false };
       if (isLoginDoc(doc, res.url || url)) return { needsLogin: true, rows: [], ok: false, ready: false };
       if (!res.ok) return { needsLogin: false, rows, ok: page > 1, ready: false };
       if (
@@ -176,12 +181,14 @@ export function githubPage(op: GithubOp, name?: string, kind?: GithubKind): any 
 
   if (op === "list") {
     return (async () => {
+      if (isReauthDoc(document, location.href)) return { apps: [], needsLogin: false, ready: false, error: "GitHub requires account verification (reauthentication). Complete it in GitHub settings." };
       if (pageIsLogin()) return { apps: [], accountEmail: null, pageTotal: null, needsLogin: true };
       const results = await Promise.all(KINDS.map(fetchList));
+      if (results.some(r => r.needsReauth)) return { apps: [], needsLogin: false, ready: false, error: "GitHub requires account verification (reauthentication), not a new sign-in. Complete it in GitHub settings; no partial list was saved." };
       if (results.some(r => r.needsLogin)) return { apps: [], accountEmail: null, pageTotal: null, needsLogin: true };
       // If the primary list could not be read at all, report nothing rather
       // than a partial list that would look like apps had been removed.
-      if (!results[0].ok) return null;
+      if (results.some(r => !r.ok || !r.ready)) return { apps: [], needsLogin: false, ready: false, error: "GitHub authorization lists are incomplete; no partial scan was saved" };
       const apps: Row[] = [];
       const seen = new Set<string>();
       for (const r of results) {

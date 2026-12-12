@@ -105,6 +105,7 @@ export interface Settings {
 
 /** What an injected list-page extractor returns for one app row. */
 export interface PageApp {
+  externalId?: string;
   name: string;
   iconUrl: string | null;
   href?: string | null;
@@ -116,6 +117,8 @@ export interface PageApp {
 }
 
 export interface PageListResult {
+  ready?: boolean;
+  error?: string;
   apps: PageApp[];
   accountEmail: string | null;
   pageTotal: number | null;
