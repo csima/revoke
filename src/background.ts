@@ -1043,7 +1043,7 @@ async function cdpClick(tabId: number, x: number, y: number): Promise<void> {
 //   • a login wall is an error, never "already absent";
 //   • success is only reported after re-reading the list and seeing the app gone.
 
-type PageState = { needsLogin: boolean; rows: number; present?: boolean; ready?: boolean; ambiguous?: boolean; targetHref?: string };
+type PageState = { needsLogin: boolean; rows: number; present?: boolean; ready?: boolean; ambiguous?: boolean; targetHref?: string; loadedRows?: number };
 const UNREAD: PageState = { needsLogin: false, rows: 0, present: false, ready: false };
 
 /** The tab finished loading and is on the app-list page it was sent to. */
@@ -1236,7 +1236,7 @@ async function linkedinDomRevoke(tabId: number, app: AppEntry): Promise<RevokeRe
 // an error, never an authoritative partial list.
 async function expandFacebookList(tabId: number): Promise<void> {
   await ensureDebuggerAttached(tabId);
-  let quiet = 0, expansions = 0;
+  let quiet = 0, expansions = 0, lastClickedRows = -1, clickedAt = 0;
   const deadline = Date.now() + 170000;
   // Loading polls are not pages: large accounts need both page actions and
   // asynchronous loading observations within the same bounded scan budget.
@@ -1245,11 +1245,21 @@ async function expandFacebookList(tabId: number): Promise<void> {
     if (st?.needsLogin) return;
     if (!(await chrome.tabs.get(tabId)).active) throw new Error("Facebook scan paused because its tab lost focus; no partial list saved");
     const pt = await execIn<{ x: number; y: number } | null>(tabId, facebookPage, ["moreCoords"]);
-    if (pt) { await cdpClick(tabId, pt.x, pt.y); quiet = 0; expansions++; }
+    if (pt) {
+      quiet = 0;
+      const loaded = st?.loadedRows ?? 0;
+      if (loaded < lastClickedRows) throw new Error("Facebook list changed during pagination; no partial list accepted");
+      if (loaded !== lastClickedRows) {
+        await cdpClick(tabId, pt.x, pt.y);
+        lastClickedRows = loaded; clickedAt = Date.now(); expansions++;
+      } else if (Date.now() - clickedAt > 15000) {
+        throw new Error(`Facebook pagination stalled after ${loaded} rows; no partial list accepted`);
+      }
+    }
     else if (st?.ready && ++quiet >= 3) return;
     await sleep(400);
   }
-  throw new Error("Facebook pagination did not complete; no partial list accepted");
+  throw new Error(`Facebook pagination did not complete after ${expansions} page actions; no partial list accepted`);
 }
 
 // Facebook's React UI ignores synthetic clicks, so we deliver real mouse input

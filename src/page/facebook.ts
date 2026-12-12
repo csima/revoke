@@ -58,7 +58,7 @@ export function facebookPage(op: FacebookOp, name?: string, targetHref?: string)
     needsLogin: isLogin(), ready: ready(), pageTotal: ready() ? rows().length : null,
     error: ready() || isLogin() ? undefined : 'Facebook list is incomplete or not ready; expand every page before scanning',
   };
-  if (op === 'state') return { needsLogin: isLogin(), ready: ready(), rows: ready() ? rows().length : 0, present: match().length > 0, ambiguous: match().length > 1 };
+  if (op === 'state') return { needsLogin: isLogin(), ready: ready(), loadedRows: rows().length, rows: ready() ? rows().length : 0, present: match().length > 0, ambiguous: match().length > 1 };
   if (op === 'listRemoveCoords') {
     const m = match(); if (!ready() || m.length !== 1) return null;
     const bs = Array.from(m[0].row.querySelectorAll<HTMLElement>('button,[role="button"]')).filter(b => shown(b) && /^remove$/i.test(label(b)));
