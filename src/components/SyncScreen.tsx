@@ -33,7 +33,7 @@ export function SyncScreen({ rows, navStatus, stopping, onDone, onHide, onStop, 
   const pct = rows.length ? Math.round((finished / rows.length) * 100) : 0;
 
   const summary = !allDone
-    ? "Revoke reads each platform's settings page. Facebook opens visibly for pagination; leave its tab active until scanning finishes. Nothing is changed."
+    ? "Revoke reads each platform's settings page. Facebook opens visibly for pagination; leave Chrome and its tab active until scanning finishes. Nothing is changed."
     : needLogin.length || failed.length
       ? [
           needLogin.length ? `${needLogin.map(r => platformLabel(r.platform)).join(", ")} need${needLogin.length === 1 ? "s" : ""} sign-in or account verification first.` : "",

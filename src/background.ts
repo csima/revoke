@@ -1243,7 +1243,8 @@ async function expandFacebookList(tabId: number): Promise<void> {
   while (Date.now() < deadline && expansions < 100) {
     const st = await execIn<PageState>(tabId, facebookPage, ["state"]);
     if (st?.needsLogin) return;
-    if (!(await chrome.tabs.get(tabId)).active) throw new Error("Facebook scan paused because its tab lost focus; no partial list saved");
+    const tab = await chrome.tabs.get(tabId);
+    if (!tab.active || !(await chrome.windows.get(tab.windowId)).focused) throw new Error("Facebook scan needs its Chrome window and tab active; return and retry. No partial list saved");
     const pt = await execIn<{ x: number; y: number } | null>(tabId, facebookPage, ["moreCoords"]);
     if (pt) {
       quiet = 0;

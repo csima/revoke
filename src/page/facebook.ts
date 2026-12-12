@@ -41,7 +41,8 @@ export function facebookPage(op: FacebookOp, name?: string, targetHref?: string)
   const ready = () => listRoute() && !isLogin() && /Apps and websites/i.test(document.body.innerText) &&
     !more().length && !Array.from(document.querySelectorAll('button,[role="button"]')).some(e => shown(e) && /^loading/i.test(label(e))) && !Array.from(document.querySelectorAll('[role="progressbar"],[aria-busy="true"]')).some(shown) &&
     !/something went wrong|could not load|unable to load/i.test(document.body.innerText) &&
-    (rows().length > 0 || /(?:no|haven.t.*any) apps (?:and|or) websites/i.test(document.body.innerText));
+    (rows().length > 0 || /(?:no|haven.t.*any) apps (?:and|or) websites/i.test(document.body.innerText)) && rows().length === rawRowCount();
+  const rawRowCount = () => new Set(Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href*="/settings/applications/app_details/"]')).map(a => a.href)).size;
   const match = () => name ? rows().filter(r => r.name === name && (!targetHref || r.href === targetHref)) : [];
   const center = (el: HTMLElement) => {
     el.scrollIntoView({ block: 'center', behavior: 'instant' });
@@ -55,10 +56,10 @@ export function facebookPage(op: FacebookOp, name?: string, targetHref?: string)
   }
   if (op === 'list') return {
     apps: ready() ? rows().map(({ row: _row, ...r }) => ({ ...r, externalId: new URL(r.href).searchParams.get('app_id') })) : [],
-    needsLogin: isLogin(), ready: ready(), pageTotal: ready() ? rows().length : null,
+    needsLogin: isLogin(), ready: ready(), pageTotal: ready() ? rawRowCount() : null,
     error: ready() || isLogin() ? undefined : 'Facebook list is incomplete or not ready; expand every page before scanning',
   };
-  if (op === 'state') return { needsLogin: isLogin(), ready: ready(), loadedRows: rows().length, rows: ready() ? rows().length : 0, present: match().length > 0, ambiguous: match().length > 1 };
+  if (op === 'state') return { needsLogin: isLogin(), ready: ready(), loadedRows: rawRowCount(), rows: ready() ? rows().length : 0, present: match().length > 0, ambiguous: match().length > 1 };
   if (op === 'listRemoveCoords') {
     const m = match(); if (!ready() || m.length !== 1) return null;
     const bs = Array.from(m[0].row.querySelectorAll<HTMLElement>('button,[role="button"]')).filter(b => shown(b) && /^remove$/i.test(label(b)));
