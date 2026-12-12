@@ -355,7 +355,13 @@ async function openTabAndRun<T>(
     return await withTimeout((async () => {
       await waitForTabReady(tabId, url, timeoutMs);
       await sleep(extraWaitMs);
-      if (func === facebookPage) await expandFacebookList(tabId);
+      if (func === facebookPage) {
+        // The user-started scan owns this new visible tab. Activate its window
+        // once at startup; pagination still aborts if focus changes afterwards.
+        await chrome.windows.update(tab.windowId, { focused: true });
+        await chrome.tabs.update(tabId, { active: true });
+        await expandFacebookList(tabId);
+      }
       return execIn<T>(tabId, func, args);
     })(), timeoutMs, `Timed out loading ${url}`);
   } finally {
@@ -411,7 +417,7 @@ async function tryDataFirst(
   platform: string,
   account: AccountRef,
   dbg: DebugLog,
-): Promise<{ apps: AppEntry[] } | { needsLogin: true } | null> {
+): Promise<{ apps: AppEntry[]; confirmedEmpty?: boolean } | { needsLogin: true } | null> {
   const def = PLATFORMS[platform];
   if (!def) return null;
   const url = getSettingsUrl(platform, account);
@@ -447,15 +453,29 @@ async function tryDataFirst(
     dbg.fallbackReason = `data-first found ${raw.apps.length} of ${expected} advertised — incomplete scan`;
     return null;
   }
+  // LinkedIn renders an explicit empty-state statement. Require it on two
+  // independently loaded pages before retiring stale entries from a failed
+  // post-removal verification. Never infer emptiness from missing rows alone.
+  let confirmedEmpty = false;
+  if (platform === "linkedin" && raw.ready === true && raw.pageTotal === 0 && raw.apps.length === 0) {
+    const again = await openTabAndRun<PageListResult>(url, def.page, ["list"], def.settleMs, 90000);
+    if (again.needsLogin) return { needsLogin: true };
+    if (!again.ready || again.error || again.pageTotal !== 0 || again.apps.length !== 0) {
+      dbg.fallbackReason = "LinkedIn empty list was not confirmed by an independent load";
+      return null;
+    }
+    confirmedEmpty = true;
+  }
   // An empty result is a legitimate "no connected apps", not a failure.
   const accountEmail = raw.accountEmail ?? account?.email ?? null;
-  return { apps: raw.apps.map(a => pageAppToEntry(platform, a, account, accountEmail)) };
+  return { apps: raw.apps.map(a => pageAppToEntry(platform, a, account, accountEmail)), confirmedEmpty };
 }
 
 // ── Sync ──────────────────────────────────────────────────────────────────────
 // One platform, one account.
 async function syncOne(platform: string, account?: AccountRef): Promise<SyncResult> {
   let incoming: AppEntry[] = [];
+  let confirmedEmpty = false;
   let error: string | undefined;
   const startedAt = Date.now();
   const acctKey = platform === "chrome" ? "" : accountKey(account);
@@ -484,6 +504,7 @@ async function syncOne(platform: string, account?: AccountRef): Promise<SyncResu
       const dataFirst = await tryDataFirst(platform, account, dbg);
       if (dataFirst && "apps" in dataFirst) {
         incoming = dataFirst.apps;
+        confirmedEmpty = dataFirst.confirmedEmpty === true;
         dbg.mode = "dom";
         dbg.tier = "data-first";
         dbg.buildResult = incoming.length;
@@ -500,7 +521,7 @@ async function syncOne(platform: string, account?: AccountRef): Promise<SyncResu
         if (!dbg.fallbackReason) dbg.fallbackReason = "data-first unavailable for this platform";
         // These deterministic flows fail closed: partial/ambiguous pages must
         // never be sent to a vision fallback or merged as an empty account.
-        if (["google", "github", "facebook", "x"].includes(platform)) throw new Error(`Could not read the ${platform} page (${dbg.fallbackReason}). Open its settings page to check sign-in or reauthentication, then retry.`);
+        if (["google", "github", "linkedin", "facebook", "x"].includes(platform)) throw new Error(`Could not read the ${platform} page (${dbg.fallbackReason}). Open its settings page to check sign-in or reauthentication, then retry.`);
         const useAI = settings.aiEnabled !== false && !!settings.geminiApiKey;
         if (!useAI) {
           // No deterministic result and no AI to fall back to: report it
@@ -640,13 +661,15 @@ async function syncOne(platform: string, account?: AccountRef): Promise<SyncResu
   dbg.result = { synced: incoming.length, error: dbg.finalError };
   await saveDebugLog(dbg);
 
-  if (incoming.length > 0) {
+  if (incoming.length > 0 || confirmedEmpty) {
     // Merge against the list as it is NOW (inside the storage lock), not a
     // snapshot from before the scrape: enrichment, revokes and the user's own
     // edits may all have landed while the page was loading.
     let stored = 0;
     await mutateApps(current => {
-      const next = mergeSync(current, incoming, platform, acctKey, { scopesAuthoritative: platform === "chrome" });
+      const next = confirmedEmpty
+        ? current.filter(a => a.platform !== platform || accountKey(a) !== acctKey || a.status === "revoked")
+        : mergeSync(current, incoming, platform, acctKey, { scopesAuthoritative: platform === "chrome" });
       stored = next.filter(a => a.platform === platform && accountKey(a) === acctKey && a.status !== "revoked").length;
       return next;
     });
@@ -659,7 +682,7 @@ async function syncOne(platform: string, account?: AccountRef): Promise<SyncResu
   // The page loaded but listed nothing, while apps from an earlier sync are
   // stored. That is far more often a page that did not render than a user who
   // removed everything, so say so instead of reporting a clean "0 apps".
-  if (incoming.length === 0 && !error) {
+  if (incoming.length === 0 && !error && !confirmedEmpty) {
     const live = (await getApps()).filter(a => a.platform === platform && accountKey(a) === acctKey && a.status !== "revoked").length;
     if (live > 0) {
       error = `No apps were found on the ${platform} page, but ${live} from an earlier sync are stored. The page may not have loaded — try again. Nothing was changed.`;
@@ -1054,7 +1077,9 @@ async function onListPage(tabId: number, listUrl: string): Promise<boolean> {
     const want = new URL(listUrl);
     const norm = (p: string) => p.replace(/\/+$/, "");
     const googleAlias = want.hostname === "myaccount.google.com" && norm(at.pathname).replace(/linkedapps$/, 'connections') === norm(want.pathname);
-    return at.hostname === want.hostname && (norm(at.pathname) === norm(want.pathname) || googleAlias) && (want.searchParams.get('tab') === null || at.searchParams.get('tab') === want.searchParams.get('tab'));
+    const linkedinAlias = want.hostname === "www.linkedin.com" && norm(want.pathname) === "/psettings/permitted-services" &&
+      ["/mypreferences/d/permitted-services", "/mypreferences/d/data-sharing-for-permitted-services"].includes(norm(at.pathname));
+    return at.hostname === want.hostname && (norm(at.pathname) === norm(want.pathname) || googleAlias || linkedinAlias) && (want.searchParams.get('tab') === null || at.searchParams.get('tab') === want.searchParams.get('tab'));
   } catch {
     return false;
   }
@@ -1175,6 +1200,7 @@ async function githubDomRevoke(tabId: number, app: AppEntry): Promise<RevokeResu
   if (!found) return { ok: false, error: "Could not read GitHub's application lists" };
   if (found.needsLogin) return signInFirst("GitHub");
   if (found.error) return { ok: false, error: found.error };
+  if (!found.ready) return notLoaded("github");
   if (!found.href || !found.kind) return { ok: false, error: `"${name}" not found in GitHub apps` };
 
   await chrome.tabs.update(tabId, { url: found.href });
@@ -1216,6 +1242,7 @@ async function linkedinDomRevoke(tabId: number, app: AppEntry): Promise<RevokeRe
   await sleep(4500);
   const before = await waitForList(tabId, linkedinPage, name, PLATFORMS.linkedin.listUrl);
   if (before.needsLogin) return signInFirst("LinkedIn");
+  if (!before.ready || !before.present || before.ambiguous) return notLoaded("linkedin");
 
   if (!(await execIn<boolean>(tabId, linkedinPage, ["remove", name]))) {
     return { ok: false, error: `Remove control not found for "${name}"` };
@@ -1236,31 +1263,67 @@ async function linkedinDomRevoke(tabId: number, app: AppEntry): Promise<RevokeRe
 // an error, never an authoritative partial list.
 async function expandFacebookList(tabId: number): Promise<void> {
   await ensureDebuggerAttached(tabId);
-  let quiet = 0, expansions = 0, lastClickedRows = -1, clickedAt = 0;
+  // Activate the renderer as well as the Chrome tab before real pointer input.
+  // This happens once; never bring it back after the user switches away.
+  await dbgSend(tabId, "Page.bringToFront");
+  type Pagination = { needsLogin: boolean; hydrated: boolean; loading: boolean; visible: boolean; moreCount: number;
+    loadedRows: number; ready: boolean; point: { x: number; y: number } | null };
+  let quiet = 0, actions = 0, loaded = -1, stableRows = 0, scrolled = false;
+  let attempts = 0, clickedAt = 0, stablePoint = 0;
+  let previousPoint: Pagination["point"] = null;
   const deadline = Date.now() + 170000;
-  // Loading polls are not pages: large accounts need both page actions and
-  // asynchronous loading observations within the same bounded scan budget.
-  while (Date.now() < deadline && expansions < 100) {
-    const st = await execIn<PageState>(tabId, facebookPage, ["state"]);
+  while (Date.now() < deadline && actions < 200) {
+    const st = await execIn<Pagination>(tabId, facebookPage, ["pagination"]);
     if (st?.needsLogin) return;
     const tab = await chrome.tabs.get(tabId);
-    if (!tab.active || !(await chrome.windows.get(tab.windowId)).focused) throw new Error("Facebook scan needs its Chrome window and tab active; return and retry. No partial list saved");
-    const pt = await execIn<{ x: number; y: number } | null>(tabId, facebookPage, ["moreCoords"]);
-    if (pt) {
-      quiet = 0;
-      const loaded = st?.loadedRows ?? 0;
-      if (loaded < lastClickedRows) throw new Error("Facebook list changed during pagination; no partial list accepted");
-      if (loaded !== lastClickedRows) {
-        await cdpClick(tabId, pt.x, pt.y);
-        lastClickedRows = loaded; clickedAt = Date.now(); expansions++;
-      } else if (Date.now() - clickedAt > 15000) {
-        throw new Error(`Facebook pagination stalled after ${loaded} rows; no partial list accepted`);
-      }
+    if (!st) throw new Error("Facebook pagination could not be read; no partial list accepted");
+    const lastWindow = await chrome.windows.getLastFocused();
+    // Chrome can report all windows unfocused under native automation. CDP
+    // input is scoped to this tab, not the desktop. Still stop on tab/window
+    // switches, minimization or a hidden document; never reclaim user focus.
+    if (!tab.active || lastWindow.id !== tab.windowId || lastWindow.state === "minimized" || !st.visible) {
+      throw new Error("Facebook scan tab is no longer visible and active; return and retry. No partial list saved");
     }
-    else if (st?.ready && ++quiet >= 3) return;
+    if (st.loadedRows < loaded) throw new Error("Facebook list changed during pagination; no partial list accepted");
+    if (st.loadedRows !== loaded) {
+      loaded = st.loadedRows; stableRows = 0; scrolled = false; attempts = 0; stablePoint = 0; previousPoint = null;
+    }
+    if (!st.hydrated || st.loading) {
+      quiet = 0; stableRows = 0; stablePoint = 0; previousPoint = null;
+    } else if (st.moreCount > 1) {
+      throw new Error("Facebook has ambiguous See more controls; no partial list accepted");
+    } else if (st.moreCount === 1) {
+      quiet = 0;
+      // Hydration and row count settle before scrolling once. Geometry polls
+      // below never scroll, so a pending click is not displaced by observation.
+      if (++stableRows >= 3 && !scrolled) {
+        await execIn(tabId, facebookPage, ["scrollMore"]);
+        scrolled = true; previousPoint = null; stablePoint = 0;
+      } else if (scrolled) {
+        const pt = st.point;
+        stablePoint = pt && previousPoint && Math.abs(pt.x - previousPoint.x) < 1 && Math.abs(pt.y - previousPoint.y) < 1 ? stablePoint + 1 : 0;
+        previousPoint = pt;
+        const backoff = [0, 2000, 4000, 8000][attempts];
+        if (attempts >= 4 && Date.now() - clickedAt >= 8000) throw new Error(`Facebook pagination stalled after ${loaded} rows; no partial list accepted`);
+        if (pt && stablePoint >= 2 && attempts < 4 && Date.now() - clickedAt >= backoff) {
+          // Revalidate the unique, unoccluded, read-only button and unchanged
+          // rows immediately before each bounded retry. Deletions never retry.
+          const fresh = await execIn<Pagination>(tabId, facebookPage, ["pagination"]);
+          if (fresh?.hydrated && !fresh.loading && fresh.moreCount === 1 && fresh.loadedRows === loaded && fresh.point &&
+            Math.abs(fresh.point.x - pt.x) < 1 && Math.abs(fresh.point.y - pt.y) < 1) {
+            await cdpClick(tabId, fresh.point.x, fresh.point.y);
+            attempts++; actions++; clickedAt = Date.now(); stablePoint = 0;
+          }
+        }
+      }
+    } else {
+      stablePoint = 0; previousPoint = null;
+      if (st.ready && ++quiet >= 3) return;
+      if (!st.ready) quiet = 0;
+    }
     await sleep(400);
   }
-  throw new Error(`Facebook pagination did not complete after ${expansions} page actions; no partial list accepted`);
+  throw new Error(`Facebook pagination did not complete after ${actions} page actions; no partial list accepted`);
 }
 
 // Facebook's React UI ignores synthetic clicks, so we deliver real mouse input

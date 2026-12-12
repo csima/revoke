@@ -116,9 +116,13 @@ export function githubPage(op: GithubOp, name?: string, kind?: GithubKind): any 
       if (isReauthDoc(doc, res.url || url)) return { needsLogin: false, needsReauth: true, rows: [], ok: false, ready: false };
       if (isLoginDoc(doc, res.url || url)) return { needsLogin: true, rows: [], ok: false, ready: false };
       if (!res.ok) return { needsLogin: false, rows, ok: page > 1, ready: false };
+      // Fetched settings pages include hidden error templates for overlays.
+      // Inspect a copy without inert content; keep genuine page errors fatal.
+      const readable = doc.body.cloneNode(true) as HTMLElement;
+      readable.querySelectorAll('[hidden], [aria-hidden="true"], template, script, style').forEach(e => e.remove());
       if (
         pathOf(res.url || url) !== pathOf(LISTS[k]) || !doc.querySelector("h1, h2, h3") ||
-        /something went wrong|try again|(couldn.t|could not|failed to|unable to) load/i.test(doc.body?.textContent || "")
+        /something went wrong|try again|(couldn.t|could not|failed to|unable to) load/i.test(readable.textContent || "")
       ) ready = false;
       let added = 0;
       for (const r of rowsFrom(doc, k)) {

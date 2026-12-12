@@ -1,6 +1,6 @@
 // Self-contained Facebook Apps and Websites dispatcher. All coordinates are
 // checked against the actual hit target; hidden duplicate controls never count.
-export type FacebookOp = "list" | "state" | "moreCoords" | "listRemoveCoords" | "dialogRemoveCoords" | "detailRemoveCoords" | "notificationCoords";
+export type FacebookOp = "list" | "state" | "moreCoords" | "pagination" | "scrollMore" | "listRemoveCoords" | "dialogRemoveCoords" | "detailRemoveCoords" | "notificationCoords";
 
 export function facebookPage(op: FacebookOp, name?: string, targetHref?: string): any {
   const text = (e: Element) => ((e as HTMLElement).innerText || e.textContent || '').trim();
@@ -44,13 +44,24 @@ export function facebookPage(op: FacebookOp, name?: string, targetHref?: string)
     (rows().length > 0 || /(?:no|haven.t.*any) apps (?:and|or) websites/i.test(document.body.innerText)) && rows().length === rawRowCount();
   const rawRowCount = () => new Set(Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href*="/settings/applications/app_details/"]')).map(a => a.href)).size;
   const match = () => name ? rows().filter(r => r.name === name && (!targetHref || r.href === targetHref)) : [];
-  const center = (el: HTMLElement) => {
-    el.scrollIntoView({ block: 'center', behavior: 'instant' });
+  const center = (el: HTMLElement, scroll = true) => {
+    if (scroll) el.scrollIntoView({ block: 'center', behavior: 'instant' });
     const r = el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
     const hit = document.elementFromPoint(x, y);
     if (!shown(el) || !hit || !(el === hit || el.contains(hit)) || el.getAttribute('aria-disabled') === 'true') return null;
     return { x, y };
   };
+  if (op === 'pagination' || op === 'scrollMore') {
+    const ms = more();
+    const loading = Array.from(document.querySelectorAll('button,[role="button"]')).some(e => shown(e) && /^loading/i.test(label(e))) ||
+      Array.from(document.querySelectorAll('[role="progressbar"],[aria-busy="true"]')).some(shown);
+    const hydrated = document.readyState === 'complete' && listRoute() && !isLogin() && /Apps and websites/i.test(document.body.innerText) &&
+      !/something went wrong|could not load|unable to load/i.test(document.body.innerText) && rows().length === rawRowCount();
+    const button = hydrated && !loading && ms.length === 1 ? ms[0] : null;
+    if (op === 'scrollMore' && button) button.scrollIntoView({ block: 'center', behavior: 'instant' });
+    return { needsLogin: isLogin(), hydrated, loading, visible: document.visibilityState === 'visible', moreCount: ms.length, loadedRows: rawRowCount(), ready: ready(),
+      point: button ? center(button, false) : null };
+  }
   if (op === 'moreCoords') {
     const ms = more(); return listRoute() && ms.length === 1 ? center(ms[0]) : null;
   }
