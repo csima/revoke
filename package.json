@@ -15,9 +15,9 @@
     "e2e:headed": "HEADED=1 playwright test",
     "e2e:ui": "playwright test --ui",
     "e2e:fast": "SKIP_BUILD=1 playwright test",
-    "e2e:live": "HEADED=1 PERMGUARD_LIVE=1 playwright test live.spec.ts",
-    "e2e:validate": "HEADED=1 PERMGUARD_LIVE=1 playwright test validate.spec.ts",
-    "e2e:revoke": "HEADED=1 PERMGUARD_LIVE=1 playwright test revoke.spec.ts",
+    "e2e:live": "HEADED=1 REVOKE_LIVE=1 playwright test live.spec.ts",
+    "e2e:validate": "HEADED=1 REVOKE_LIVE=1 playwright test validate.spec.ts",
+    "e2e:revoke": "HEADED=1 REVOKE_LIVE=1 playwright test revoke.spec.ts",
     "e2e:profile": "npm run build && node e2e/open-profile.mjs",
     "e2e:repair": "node e2e/repair-profile.mjs",
     "e2e:reset": "node e2e/reset-cache.mjs",
@@ -30,6 +30,8 @@
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "@fontsource/inter": "^5.3.1",
+    "@fontsource/space-grotesk": "^5.3.1",
     "@playwright/test": "^1.60.0",
     "@types/chrome": "^0.0.290",
     "@types/node": "^22.20.7",

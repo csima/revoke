@@ -9,23 +9,23 @@ import { resolve } from "path";
 //
 // Iterate live like this:
 //   1) Create a profile and log in once (headed), reused across runs:
-//        PERMGUARD_PROFILE=.pw-profile HEADED=1 npm run e2e:profile
+//        REVOKE_PROFILE=.pw-profile HEADED=1 npm run e2e:profile
 //      (log into Google/GitHub/etc in the opened window, then close it)
 //   2) Run the live test against that profile:
-//        PERMGUARD_PROFILE=.pw-profile GEMINI_API_KEY=AIza... \
-//        PERMGUARD_LIVE_PLATFORM=github HEADED=1 npm run e2e:live
+//        REVOKE_PROFILE=.pw-profile GEMINI_API_KEY=AIza... \
+//        REVOKE_LIVE_PLATFORM=github HEADED=1 npm run e2e:live
 //
 // Re-run step 2 as much as you want — the login persists in the profile dir.
 
-const PLATFORM = process.env.PERMGUARD_LIVE_PLATFORM || "github";
+const PLATFORM = process.env.REVOKE_LIVE_PLATFORM || "github";
 const API_KEY = process.env.GEMINI_API_KEY || "";
 // Explicit opt-in so a stray GEMINI_API_KEY in the shell never triggers the
 // slow, network- and quota-consuming live run. `npm run e2e:live` sets this.
-const LIVE_ENABLED = !!process.env.PERMGUARD_LIVE;
+const LIVE_ENABLED = !!process.env.REVOKE_LIVE;
 
 test.describe("live platform sync", () => {
-  test.skip(!LIVE_ENABLED, "Run via `npm run e2e:live` (sets PERMGUARD_LIVE=1) to enable");
-  test.skip(!API_KEY, "Set GEMINI_API_KEY (and ideally PERMGUARD_PROFILE) to run live sync tests");
+  test.skip(!LIVE_ENABLED, "Run via `npm run e2e:live` (sets REVOKE_LIVE=1) to enable");
+  test.skip(!API_KEY, "Set GEMINI_API_KEY (and ideally REVOKE_PROFILE) to run live sync tests");
 
   test(`syncs real apps from ${PLATFORM}`, async ({ sidePanel }) => {
     test.setTimeout(5 * 60_000);
@@ -50,7 +50,7 @@ test.describe("live platform sync", () => {
 
     if (result?.needsLogin) {
       throw new Error(
-        `${PLATFORM} reported needsLogin. Log in once using a persistent PERMGUARD_PROFILE, then re-run. loginUrl=${result.loginUrl}`,
+        `${PLATFORM} reported needsLogin. Log in once using a persistent REVOKE_PROFILE, then re-run. loginUrl=${result.loginUrl}`,
       );
     }
 

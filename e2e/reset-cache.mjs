@@ -4,7 +4,7 @@
 // running stale code; wiping these dirs forces Chrome to load the current dist.
 //
 // Used automatically by the e2e fixtures before each persistent-profile launch,
-// and runnable directly:  PERMGUARD_PROFILE=.pw-profile node e2e/reset-cache.mjs
+// and runnable directly:  REVOKE_PROFILE=.pw-profile node e2e/reset-cache.mjs
 import { rmSync, existsSync } from "fs";
 import { resolve } from "path";
 
@@ -38,7 +38,7 @@ export function resetExtensionCache(profileDir) {
 
 // CLI entry.
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const dir = resolve(process.env.PERMGUARD_PROFILE || ".pw-profile");
+  const dir = resolve(process.env.REVOKE_PROFILE || ".pw-profile");
   const n = resetExtensionCache(dir);
   console.log(`Reset extension cache in ${dir} (${n} dir(s) removed; cookies preserved).`);
 }

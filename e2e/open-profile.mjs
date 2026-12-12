@@ -2,15 +2,15 @@
 // you can log into Google / GitHub / LinkedIn / Facebook / Microsoft exactly
 // once. The session is stored in the profile dir and reused by the live tests.
 //
-//   PERMGUARD_PROFILE=.pw-profile node e2e/open-profile.mjs
+//   REVOKE_PROFILE=.pw-profile node e2e/open-profile.mjs
 //
 // Log in to each platform in the window, then close the browser. Re-run live
-// tests with the same PERMGUARD_PROFILE to reuse those sessions.
+// tests with the same REVOKE_PROFILE to reuse those sessions.
 //
 // Uses "Chrome for Testing" (channel "chromium") because Chrome stable (137+)
 // no longer honors --load-extension, so it's the only build Playwright can load
 // an unpacked extension into. Google login still works here as long as the
-// automation flag is hidden (below). Override the build with PERMGUARD_CHANNEL.
+// automation flag is hidden (below). Override the build with REVOKE_CHANNEL.
 import { chromium } from "@playwright/test";
 import { resolve, dirname } from "path";
 import { fileURLToPath } from "url";
@@ -20,14 +20,14 @@ import { execSync } from "child_process";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ext = resolve(__dirname, "..", "dist");
 const dummy = resolve(__dirname, "fixtures", "dummy-extension");
-const profile = resolve(process.env.PERMGUARD_PROFILE || ".pw-profile");
-const channel = process.env.PERMGUARD_CHANNEL || "chromium";
+const profile = resolve(process.env.REVOKE_PROFILE || ".pw-profile");
+const channel = process.env.REVOKE_CHANNEL || "chromium";
 
 // Quit any zombie Chrome for Testing still holding this profile (avoids the
 // "Something went wrong when opening your profile" dialog on relaunch).
 try {
   execSync(`node "${resolve(__dirname, "repair-profile.mjs")}"`, {
-    env: { ...process.env, PERMGUARD_PROFILE: profile },
+    env: { ...process.env, REVOKE_PROFILE: profile },
     stdio: "inherit",
   });
 } catch { /* repair is best-effort */ }
@@ -69,7 +69,7 @@ const panel = context.pages()[0] ?? (await context.newPage());
 await panel.goto(`chrome-extension://${extensionId}/sidepanel.html`);
 
 // Tab 2: a sign-in page so you can authenticate immediately.
-const startPlatform = process.env.PERMGUARD_LIVE_PLATFORM || "google";
+const startPlatform = process.env.REVOKE_LIVE_PLATFORM || "google";
 const login = await context.newPage();
 await login.goto(LOGIN_URLS[startPlatform] || LOGIN_URLS.google);
 

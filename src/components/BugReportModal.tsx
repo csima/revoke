@@ -1,5 +1,5 @@
 import { useEffect, useState, useMemo } from "react";
-import { X, Mail, Copy, Loader2, AlertTriangle, Shield } from "lucide-react";
+import { AlertTriangle, ChevronLeft, Copy, Loader2, Mail, ShieldCheck } from "lucide-react";
 import {
   buildMailtoUrl,
   formatPrivacySummary,
@@ -15,38 +15,19 @@ function msg<T = unknown>(type: string, extra: object = {}): Promise<T> {
 
 function PrivacyPanel({ privacy }: { privacy: PrivacySanitizationReport }) {
   return (
-    <div
-      data-testid="bug-report-privacy"
-      style={{
-        fontSize: 10,
-        lineHeight: 1.45,
-        color: "#374151",
-        background: "rgba(20,184,166,0.06)",
-        border: "1px solid rgba(20,184,166,0.2)",
-        borderRadius: 6,
-        padding: "8px 10px",
-      }}
-    >
-      <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6, fontWeight: 700, color: "#0d9488" }}>
-        <Shield size={12} />
-        Privacy — reviewed before send
-      </div>
-      <div style={{ marginBottom: 6 }}>
-        <div style={{ fontWeight: 600, marginBottom: 3 }}>Checked for</div>
-        <ul style={{ margin: 0, paddingLeft: 16 }}>
-          {privacy.checked.map(c => (
-            <li key={c} style={{ marginBottom: 2 }}>{c}</li>
-          ))}
+    <div className="note note-plain" data-testid="bug-report-privacy" style={{ gap: 8, fontSize: 12.5 }}>
+      <strong className="hstack" style={{ gap: 6, color: "var(--ink)" }}><ShieldCheck size={15} color="var(--brand)" aria-hidden /> Checked before anything is sent</strong>
+      <div>
+        <div className="strong" style={{ color: "var(--ink)" }}>Looked for</div>
+        <ul style={{ paddingLeft: 18 }}>
+          {privacy.checked.map(c => <li key={c}>{c}</li>)}
         </ul>
       </div>
       <div>
-        <div style={{ fontWeight: 600, marginBottom: 3 }}>Removed or redacted</div>
-        <ul style={{ margin: 0, paddingLeft: 16 }}>
+        <div className="strong" style={{ color: "var(--ink)" }}>Removed or redacted</div>
+        <ul style={{ paddingLeft: 18 }}>
           {privacy.removed.map(r => (
-            <li key={`${r.label}-${r.detail}`} style={{ marginBottom: 2 }}>
-              <span style={{ fontWeight: 600 }}>{r.label}</span>
-              {" — "}{r.detail}
-            </li>
+            <li key={`${r.label}-${r.detail}`}><span className="strong">{r.label}</span>{" — "}{r.detail}</li>
           ))}
         </ul>
       </div>
@@ -128,128 +109,68 @@ export function BugReportModal({
   };
 
   return (
-    <div
-      data-testid="bug-report-modal"
-      style={{
-        position: "absolute", inset: 0, zIndex: 250,
-        background: "rgba(15,23,42,0.35)", display: "flex", alignItems: "center", justifyContent: "center",
-        padding: 12,
-      }}
-      onClick={onClose}
-    >
-      <div
-        onClick={e => e.stopPropagation()}
-        style={{
-          width: "100%", maxWidth: 420, maxHeight: "92%", background: "#fff",
-          borderRadius: 10, boxShadow: "0 12px 40px rgba(15,23,42,0.18)",
-          display: "flex", flexDirection: "column", overflow: "hidden",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 14px", borderBottom: "1px solid #eaedf1" }}>
-          <div>
-            <div style={{ fontWeight: 700, fontSize: 14 }}>Report a bug</div>
-            <div style={{ fontSize: 10, color: "#6b7280", marginTop: 2 }}>
-              Sensitive data is stripped automatically — review before sending
-            </div>
+    <div className="screen" data-testid="bug-report-modal" role="dialog" aria-modal="true" aria-label="Report a bug" style={{ zIndex: 250 }}>
+      <div style={{ padding: "8px 6px 0" }}>
+        <button type="button" className="back" data-testid="bug-report-close" autoFocus onClick={onClose}>
+          <ChevronLeft size={18} aria-hidden /> Back
+        </button>
+      </div>
+
+      <div className="screen-body">
+        <div className="stack" style={{ gap: 4 }}>
+          <h1 className="h2">Report a bug</h1>
+          <p className="sub">Sensitive data is stripped automatically. Read what's left before you send it.</p>
+        </div>
+
+        {loading && (
+          <div className="hstack sub" style={{ gap: 8, minHeight: 44 }}>
+            <Loader2 size={16} className="spin" aria-hidden /> Loading and scanning debug data…
           </div>
-          <button type="button" onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", padding: 4 }}>
-            <X size={16} color="#6b7280" />
-          </button>
-        </div>
+        )}
+        {loadError && <div className="note note-danger" role="alert">{loadError}</div>}
 
-        <div style={{ flex: 1, overflowY: "auto", padding: "12px 14px", display: "flex", flexDirection: "column", gap: 10 }}>
-          {loading && (
-            <div style={{ display: "flex", alignItems: "center", gap: 8, color: "#6b7280", fontSize: 12, padding: "20px 0", justifyContent: "center" }}>
-              <Loader2 size={16} style={{ animation: "spin 1s linear infinite" }} /> Loading and scanning debug data…
+        {!loading && privacy && <PrivacyPanel privacy={privacy} />}
+
+        {!loading && (
+          <>
+            <div className="stack" style={{ gap: 6 }}>
+              <label className="label" htmlFor="bug-report-description">What went wrong?</label>
+              <textarea id="bug-report-description" className="field" data-testid="bug-report-description" rows={4}
+                value={description} onChange={e => setDescription(e.target.value)}
+                placeholder="Steps to reproduce, what you expected, what happened instead…" />
             </div>
-          )}
-          {loadError && (
-            <div style={{ fontSize: 11, color: "#dc2626", padding: 8, background: "rgba(239,68,68,0.08)", borderRadius: 6 }}>{loadError}</div>
-          )}
 
-          {!loading && privacy && <PrivacyPanel privacy={privacy} />}
+            <div className="stack" style={{ gap: 6 }}>
+              <label className="label" htmlFor="bug-report-debug">Debug export, sanitized (editable)</label>
+              <textarea id="bug-report-debug" className="field mono" data-testid="bug-report-debug" spellCheck={false}
+                value={debugText} onChange={e => setDebugText(e.target.value)} style={{ minHeight: 160, fontSize: 11.5 }} />
+            </div>
 
-          {!loading && (
-            <>
-              <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                <span style={{ fontSize: 11, fontWeight: 600, color: "#374151" }}>What went wrong?</span>
-                <textarea
-                  data-testid="bug-report-description"
-                  value={description}
-                  onChange={e => setDescription(e.target.value)}
-                  placeholder="Steps to reproduce, what you expected, what happened instead…"
-                  rows={4}
-                  style={{
-                    width: "100%", resize: "vertical", fontSize: 12, padding: 8,
-                    border: "1px solid #d8dde3", borderRadius: 6, outline: "none", fontFamily: "inherit",
-                    boxSizing: "border-box",
-                  }}
-                />
-              </label>
-
-              <label style={{ display: "flex", flexDirection: "column", gap: 4, flex: 1, minHeight: 0 }}>
-                <span style={{ fontSize: 11, fontWeight: 600, color: "#374151" }}>
-                  Sanitized debug export <span style={{ fontWeight: 400, color: "#6b7280" }}>(editable)</span>
+            {bodyTooLong && (
+              <div className="note" style={{ background: "var(--warn-tint)", color: "var(--warn-ink)" }}>
+                <span className="hstack" style={{ gap: 6, alignItems: "flex-start" }}>
+                  <AlertTriangle size={15} aria-hidden style={{ flex: "none", marginTop: 2 }} />
+                  The message is about {emailBody.length.toLocaleString()} characters; some email apps cut long messages short. Trim the debug section, or use Copy and paste it into your mail app.
                 </span>
-                <textarea
-                  data-testid="bug-report-debug"
-                  value={debugText}
-                  onChange={e => setDebugText(e.target.value)}
-                  spellCheck={false}
-                  style={{
-                    width: "100%", minHeight: 140, flex: 1, resize: "vertical",
-                    fontSize: 10, fontFamily: "ui-monospace, monospace", padding: 8,
-                    border: "1px solid #d8dde3", borderRadius: 6, outline: "none",
-                    boxSizing: "border-box",
-                  }}
-                />
-              </label>
-
-              {bodyTooLong && (
-                <div style={{ display: "flex", gap: 6, fontSize: 10, color: "#d97706", lineHeight: 1.4, padding: "6px 8px", background: "rgba(251,191,36,0.1)", borderRadius: 6 }}>
-                  <AlertTriangle size={14} style={{ flexShrink: 0 }} />
-                  Message is ~{emailBody.length.toLocaleString()} characters; some email apps truncate long bodies. Trim the debug section or use Copy and paste into your mail client.
-                </div>
-              )}
-
-              <div style={{ fontSize: 10, color: "#6b7280" }}>
-                Sends to <strong style={{ color: "#374151" }}>{recipientEmail || "(not configured)"}</strong>
-                {" · "}App names and permission labels are included; secrets are not
               </div>
-            </>
-          )}
-        </div>
+            )}
 
-        <div style={{ display: "flex", gap: 8, padding: "10px 14px 14px", borderTop: "1px solid #eaedf1", flexShrink: 0 }}>
-          <button
-            type="button"
-            data-testid="bug-report-copy"
-            onClick={copyReport}
-            disabled={loading}
-            style={{
-              flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 5,
-              background: "#f1f3f5", border: "1px solid #d8dde3", borderRadius: 6,
-              padding: "8px 0", fontSize: 12, fontWeight: 600, color: "#374151", cursor: "pointer",
-            }}
-          >
-            <Copy size={13} /> Copy
-          </button>
-          <button
-            type="button"
-            data-testid="bug-report-send"
-            onClick={sendEmail}
-            disabled={loading || !recipientEmail.trim()}
-            style={{
-              flex: 2, display: "flex", alignItems: "center", justifyContent: "center", gap: 5,
-              background: recipientEmail.trim() ? "#0d9488" : "#d8dde3",
-              border: "none", borderRadius: 6, padding: "8px 0",
-              fontSize: 12, fontWeight: 700, color: "#fff", cursor: recipientEmail.trim() ? "pointer" : "not-allowed",
-            }}
-          >
-            <Mail size={13} /> Send email
-          </button>
-        </div>
-        <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
+            <p className="small">
+              Sends to <strong style={{ color: "var(--ink)" }}>{recipientEmail || "no address yet — set one in Settings"}</strong>.
+              App names and permission labels are included; secrets are not.
+            </p>
+          </>
+        )}
+      </div>
+
+      <div className="screen-footer" style={{ flexDirection: "row" }}>
+        <button type="button" className="btn btn-lg" data-testid="bug-report-copy" onClick={copyReport} disabled={loading}>
+          <Copy size={15} aria-hidden /> Copy
+        </button>
+        <button type="button" className="btn btn-lg btn-primary grow" data-testid="bug-report-send" onClick={sendEmail}
+          disabled={loading || !recipientEmail.trim()}>
+          <Mail size={15} aria-hidden /> Send email
+        </button>
       </div>
     </div>
   );

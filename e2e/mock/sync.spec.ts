@@ -177,7 +177,7 @@ test.describe("login walls and unreadable pages", () => {
 });
 
 test.describe("unknown risk in the UI", () => {
-  test("apps without permission data show 'unknown' and can be filtered", async ({ sidePanel }) => {
+  test("apps without permission data are 'not rated' and can be filtered", async ({ sidePanel }) => {
     await fresh(sidePanel);
     await send(sidePanel, { type: "SYNC_PLATFORM", platform: "linkedin" });
     await send(sidePanel, { type: "SYNC_PLATFORM", platform: "chrome" });
@@ -186,9 +186,9 @@ test.describe("unknown risk in the UI", () => {
 
     const zoom = sidePanel.locator('[data-testid="app-row"][data-platform="linkedin"][data-app-name="Zoom"]');
     await expect(zoom).toHaveAttribute("data-risk", "unknown");
-    await expect(zoom.getByTestId("risk-pill")).toHaveText("unknown");
+    await expect(sidePanel.locator('[data-testid="group-unknown"] [data-testid="app-row"][data-app-name="Zoom"]')).toHaveCount(1);
 
-    await sidePanel.getByTestId("risk-filter").selectOption("unknown");
+    await sidePanel.getByTestId("risk-filter-unknown").click();
     await expect(sidePanel.locator('[data-testid="app-row"][data-platform="linkedin"]')).toHaveCount(2);
     await expect(sidePanel.locator('[data-testid="app-row"][data-platform="chrome"]')).toHaveCount(0);
 
@@ -201,13 +201,15 @@ test.describe("unknown risk in the UI", () => {
     await expect(sidePanel.getByTestId("empty-state")).toHaveCount(0);
 
     // Known-risk apps sort above unknown ones.
-    await sidePanel.getByTestId("risk-filter").selectOption("all");
+    await sidePanel.getByTestId("risk-filter-unknown").click();
+    await expect(sidePanel.getByTestId("risk-filter-unknown")).toHaveAttribute("aria-pressed", "false");
     const risks = await sidePanel.locator('[data-testid="app-row"]').evaluateAll(els => els.map(e => e.getAttribute("data-risk")));
     const order: Record<string, number> = { high: 0, medium: 1, unknown: 2, low: 3 };
     expect(risks.map(r => order[r!])).toEqual([...risks.map(r => order[r!])].sort((a, b) => a - b));
 
-    // The drawer explains it and lets the user rate the app.
+    // The detail screen explains it and lets the user rate the app.
     await zoom.click();
+    await expect(sidePanel.getByTestId("risk-pill")).toHaveAttribute("data-level", "unknown");
     await expect(sidePanel.getByTestId("risk-unknown-hint")).toBeVisible();
     await sidePanel.getByTestId("risk-set-medium").click();
     await sidePanel.getByTestId("detail-close").click();
@@ -220,18 +222,30 @@ test.describe("unknown risk in the UI", () => {
     await expect(sidePanel.getByTestId("risk-manual-hint")).toBeVisible();
     await sidePanel.getByTestId("risk-set-auto").click();
     await expect(sidePanel.getByTestId("risk-manual-hint")).toHaveCount(0);
-    // The drawer itself follows: pill back to "unknown", with the explanation.
+    // The screen itself follows: pill back to "unknown", with the explanation.
     await expect(sidePanel.getByTestId("detail-risk")).toHaveAttribute("data-risk", "unknown");
     await expect(sidePanel.getByTestId("risk-unknown-hint")).toBeVisible();
     await expect.poll(async () => byName(await storedApps(sidePanel), "linkedin", "Zoom")[0].riskOverride).toBe(false);
     expect(byName(await storedApps(sidePanel), "linkedin", "Zoom")[0].riskLevel).toBe("unknown");
 
+    // Both changes are in the activity log, newest first.
+    const riskLog = (await send<{ action: string; appName: string; detail?: string }[]>(sidePanel, { type: "GET_AUDIT_LOG" }))
+      .filter(e => e.action === "risk" && e.appName === "Zoom").map(e => e.detail);
+    expect(riskLog).toEqual(["Risk level back to the automatic rating", "Marked as medium risk"]);
+
     // Cancelling a note edit discards the draft instead of showing it as saved.
-    await sidePanel.getByTestId("detail-notes-edit").click();
     await sidePanel.getByTestId("detail-notes").fill("unsaved draft");
-    await sidePanel.getByTestId("detail-notes-edit").click(); // now reads "Cancel"
-    await expect(sidePanel.getByTestId("detail-notes-text")).toHaveText("No notes");
+    await sidePanel.getByTestId("detail-notes-cancel").click();
+    await expect(sidePanel.getByTestId("detail-notes")).toHaveValue("");
     expect(byName(await storedApps(sidePanel), "linkedin", "Zoom")[0].notes ?? "").toBe("");
+
+    // A saved note is stored and still there when the app is opened again.
+    await sidePanel.getByTestId("detail-notes").fill("set up by the sales team");
+    await sidePanel.getByTestId("detail-notes-save").click();
+    await expect.poll(async () => byName(await storedApps(sidePanel), "linkedin", "Zoom")[0].notes).toBe("set up by the sales team");
+    await sidePanel.getByTestId("detail-close").click();
+    await zoom.click();
+    await expect(sidePanel.getByTestId("detail-notes")).toHaveValue("set up by the sales team");
     await sidePanel.getByTestId("detail-close").click();
     await expect(zoom).toHaveAttribute("data-risk", "unknown");
   });

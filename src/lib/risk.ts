@@ -35,7 +35,7 @@ const OWN_EMAIL = /\bemail address(es)?\b/;
 const OTHER_PEOPLE = /\bcontacts?\b|\bpeople\b|\bothers?\b|\bfriends?\b/;
 const BUNDLED = /,|&|\band\b|\bplus\b/;
 
-function rateScope(scope: string): RiskLevel {
+export function rateScope(scope: string): RiskLevel {
   const t = (scope || "").toLowerCase().trim();
   if (!t) return "low";
   if (HIGH.some(r => r.test(t))) return "high";
@@ -59,6 +59,29 @@ export function inferRisk(scopes: string[]): RiskLevel {
     if (r === "medium") level = "medium";
   }
   return wide && level === "medium" ? "high" : level;
+}
+
+const LEVEL_RANK: Record<string, number> = { high: 0, medium: 1, low: 2 };
+
+/** Each permission with its own rating, most sensitive first (page order within a level). */
+export function rankScopes(scopes: string[] | null | undefined): { scope: string; level: RiskLevel }[] {
+  return (scopes || [])
+    .filter(s => (s || "").trim())
+    .map((scope, i) => ({ scope, level: rateScope(scope), i }))
+    .sort((a, b) => (LEVEL_RANK[a.level] - LEVEL_RANK[b.level]) || (a.i - b.i))
+    .map(({ scope, level }) => ({ scope, level }));
+}
+
+/**
+ * One line for a list row: the app's most sensitive permission in the
+ * platform's own words, and how many others it has. Null when the platform
+ * shows no permissions for the app.
+ */
+export function summarizeScopes(scopes: string[] | null | undefined): string | null {
+  const ranked = rankScopes(scopes);
+  if (!ranked.length) return null;
+  const rest = ranked.length - 1;
+  return rest ? `${ranked[0].scope} +${rest} more` : ranked[0].scope;
 }
 
 /**

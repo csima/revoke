@@ -65,7 +65,9 @@ flowchart TB
 | `src/lib/merge.ts` | Stable ids and the sync merge rules (pure, unit-tested) |
 | `src/lib/store.ts` | `mutate()` — serialized read-modify-write for every `chrome.storage.local` key |
 | `src/lib/nav-allow.ts` | Hosts the AI navigator is allowed to navigate to |
-| `src/components/App.tsx` | Dashboard UI: filters, sync overlay, revoke overlay, detail drawer, debug tab |
+| `src/components/App.tsx` | Side panel shell: risk-grouped app list, filters, and the sync and revoke runs |
+| `src/components/*.tsx` | One file per screen: app detail, sync progress, confirm sheet and revoke progress, activity, settings, debug log, bug report |
+| `src/sidepanel.css` | Design tokens and shared styles; the two fonts are bundled, so the panel loads nothing from the network |
 | `src/lib/ai-navigator.ts` | Gemini-driven navigation and screenshot-based extraction |
 | `src/lib/risk.ts` | Scope normalization and `inferRisk()` |
 | `src/lib/types.ts` | Shared types (`AppEntry`, `DebugLog`, `SyncResult`, …) |
@@ -100,13 +102,13 @@ long-running work.
 | --- | --- |
 | `apps` | `AppEntry[]` — canonical findings |
 | `settings` | API key, model, `aiEnabled`, `accounts.google` |
-| `auditLog` | Timestamped sync/revoke events |
+| `auditLog` | Timestamped sync, revoke and manual risk-change events |
 | `debugLogs` | Last ~20 `DebugLog` records per sync/revoke |
 | `navLog` / `navStatus` | AI navigation steps (screenshots trimmed on older entries) |
 | `enrichProgress` | `{ [platform]: { done, total } }` during background enrichment |
 
 The UI subscribes to `chrome.storage.onChanged` for `apps` and `enrichProgress`
-so list rows and the **Collecting permissions…** bar update without polling.
+so list rows and the **Reading … permissions** bar update without polling.
 
 ### Writes are serialized
 
@@ -281,7 +283,7 @@ sequenceDiagram
 | Trigger | Behavior |
 | --- | --- |
 | After `syncPlatform` saves apps | `void enrichPlatformInBackground(platform)` |
-| User opens detail drawer | `ENRICH_APP` if scopes empty or Google date missing |
+| User opens an app | `ENRICH_APP` if scopes empty or Google date missing |
 | Progress UI | `enrichProgress[platform] = { done, total }` |
 
 **Concurrency:** `enrichInFlight` Set prevents duplicate passes per platform.
@@ -291,7 +293,7 @@ runs (another account, a re-sync) are picked up.
 **Skip re-enrichment:** Apps with `enrichedAt` set are omitted from background
 passes after the first detail scrape (including failed/empty scrapes and missing
 list links, so we do not retry forever). Re-sync preserves `enrichedAt` via
-`mergeSync`. On-demand `ENRICH_APP` from the detail drawer still runs when
+`mergeSync`. On-demand `ENRICH_APP` from the app detail screen still runs when
 scopes or (for Google) `authorizedDate` are missing.
 
 **Timing:** ~10–15 s per Google app (detail + See details). Large accounts run
@@ -437,7 +439,7 @@ flowchart LR
   `pageTotal` sanity check.
 
 Revoke validation (`revoke.spec.ts`) picks one disposable app via
-`PERMGUARD_REVOKE_APP`, revokes through the extension, re-reads oracle.
+`REVOKE_TARGET_APP`, revokes through the extension, re-reads oracle.
 
 ### Hermetic full-pipeline tests (`e2e/mock/`)
 
