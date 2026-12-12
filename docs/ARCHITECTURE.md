@@ -499,6 +499,7 @@ Pure logic in `src/lib` has unit tests under `tests/unit` (vitest).
 
 ## Related docs
 
-- [README.md](../README.md) — setup, scripts, user-facing feature list
+- [README.md](../README.md) — what Revoke does, for people using it
+- [DEVELOPMENT.md](DEVELOPMENT.md) — building, commands, project layout, tests
 - [PLATFORM_ROADMAP.md](PLATFORM_ROADMAP.md) — prioritized platform expansion
 - [e2e/oracles.ts](../e2e/oracles.ts) — ground-truth scraper implementations

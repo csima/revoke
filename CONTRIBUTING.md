@@ -10,7 +10,8 @@ npm ci
 npx playwright install chromium   # once, for the browser tests
 ```
 
-Node.js 22.12 or newer.
+Node.js 22.12 or newer. The [development guide](docs/DEVELOPMENT.md) covers
+loading the extension, every command, the project layout and the test suites.
 
 ## Before you open a pull request
 
@@ -31,8 +32,8 @@ npm run e2e:mock         # hermetic browser suite: about 45 minutes, or about 20
   cases where it must refuse: signed out, page unreadable, platform ignores the
   click, list empty afterwards.
 - **Revoke must never report success it has not verified.** Read
-  "Revocation" in the [README](README.md) and rule 4 in
-  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) before touching that code.
+  "Revocation pipeline" in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
+  rule 4 in particular, before touching that code.
 - **No new permissions or hosts** in `public/manifest.json` without discussing
   it in an issue first; they change what the store review and every user sees.
 - Keep real data out of the repository: no real app lists, account names,

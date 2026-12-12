@@ -85,11 +85,12 @@ ask. (Discord, the other early candidate, has shipped.)
    and add the platform to `ENRICHABLE`.
 8. If revoke is feasible: add the revoke ops (including `state`) to the page
    module and a `DOM_REVOKERS` entry (CDP if React ignores synthetic clicks).
-9. Document in README platform table + this roadmap.
+9. Add it to the "What it covers" table in the README and to this roadmap.
 
 ---
 
 ## Related docs
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — how sync, enrich, and revoke work today
-- [README.md](../README.md) — user-facing setup and scripts
+- [README.md](../README.md) — what Revoke does, for people using it
+- [DEVELOPMENT.md](DEVELOPMENT.md) — building, commands, tests
