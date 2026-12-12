@@ -1235,12 +1235,15 @@ async function linkedinDomRevoke(tabId: number, app: AppEntry): Promise<RevokeRe
 // Exhaust pagination using the actual visible button. A stalled expansion is
 // an error, never an authoritative partial list.
 async function expandFacebookList(tabId: number): Promise<void> {
-  let quiet = 0;
-  for (let i = 0; i < 100; i++) {
+  let quiet = 0, expansions = 0;
+  const deadline = Date.now() + 170000;
+  // Loading polls are not pages: large accounts need both page actions and
+  // asynchronous loading observations within the same bounded scan budget.
+  while (Date.now() < deadline && expansions < 100) {
     const st = await execIn<PageState>(tabId, facebookPage, ["state"]);
     if (st?.needsLogin) return;
     const expanded = await execIn<boolean>(tabId, facebookPage, ["expand"]);
-    if (expanded) quiet = 0;
+    if (expanded) { quiet = 0; expansions++; }
     else if (st?.ready && ++quiet >= 3) return;
     await sleep(400);
   }
