@@ -445,9 +445,9 @@ See [Publishing](docs/PUBLISHING.md) for Chrome Web Store justification text.
 
 ## Version
 
-Extension version is set in `public/manifest.json` (currently **1.2.2**);
+Extension version is set in `public/manifest.json` (currently **1.3.0**);
 `package.json` carries the same number. `npm run package` builds that semver
-into `releases/revoke-1.2.2.zip` for the Chrome Web Store.
+into `releases/revoke-1.3.0.zip` for the Chrome Web Store.
 
 ## License
 
