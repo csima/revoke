@@ -348,7 +348,7 @@ async function openTabAndRun<T>(
   extraWaitMs = 2000,
   timeoutMs = 30000,
 ): Promise<T> {
-  const tab = await chrome.tabs.create({ url, active: false });
+  const tab = await chrome.tabs.create({ url, active: func === facebookPage });
   const tabId = tab.id;
   if (!tabId) throw new Error("No tab ID");
   try {
@@ -1235,6 +1235,7 @@ async function linkedinDomRevoke(tabId: number, app: AppEntry): Promise<RevokeRe
 // Exhaust pagination using the actual visible button. A stalled expansion is
 // an error, never an authoritative partial list.
 async function expandFacebookList(tabId: number): Promise<void> {
+  await ensureDebuggerAttached(tabId);
   let quiet = 0, expansions = 0;
   const deadline = Date.now() + 170000;
   // Loading polls are not pages: large accounts need both page actions and
@@ -1242,8 +1243,9 @@ async function expandFacebookList(tabId: number): Promise<void> {
   while (Date.now() < deadline && expansions < 100) {
     const st = await execIn<PageState>(tabId, facebookPage, ["state"]);
     if (st?.needsLogin) return;
-    const expanded = await execIn<boolean>(tabId, facebookPage, ["expand"]);
-    if (expanded) { quiet = 0; expansions++; }
+    if (!(await chrome.tabs.get(tabId)).active) throw new Error("Facebook scan paused because its tab lost focus; no partial list saved");
+    const pt = await execIn<{ x: number; y: number } | null>(tabId, facebookPage, ["moreCoords"]);
+    if (pt) { await cdpClick(tabId, pt.x, pt.y); quiet = 0; expansions++; }
     else if (st?.ready && ++quiet >= 3) return;
     await sleep(400);
   }
@@ -1477,7 +1479,7 @@ async function revokeApp(given: AppEntry): Promise<RevokeResult> {
 
   let tab: chrome.tabs.Tab | undefined;
   try {
-    tab = await chrome.tabs.create({ url: getSettingsUrl(app.platform, app), active: false });
+    tab = await chrome.tabs.create({ url: getSettingsUrl(app.platform, app), active: app.platform === "facebook" });
     await sleep(1500);
     const res = await domRevoker(tab.id!, app);
     if (res.ok) {
