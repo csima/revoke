@@ -8,20 +8,20 @@ import { resolve } from "path";
 // 2) independently read the SAME settings page (DOM, no AI) as the source of truth
 // 3) assert the counts and the actual app names match
 //
-//   PERMGUARD_PROFILE=.pw-profile GEMINI_API_KEY=AIza... \
-//   PERMGUARD_LIVE_PLATFORM=google npm run e2e:validate
+//   REVOKE_PROFILE=.pw-profile GEMINI_API_KEY=AIza... \
+//   REVOKE_LIVE_PLATFORM=google npm run e2e:validate
 //
-// Set PERMGUARD_VALIDATE_SYNC=0 to skip the (slow) sync and validate whatever the
+// Set REVOKE_VALIDATE_SYNC=0 to skip the (slow) sync and validate whatever the
 // extension already has stored against the live page.
 
-const PLATFORM = process.env.PERMGUARD_LIVE_PLATFORM || "google";
+const PLATFORM = process.env.REVOKE_LIVE_PLATFORM || "google";
 const API_KEY = process.env.GEMINI_API_KEY || "";
-const LIVE_ENABLED = !!process.env.PERMGUARD_LIVE;
-const DO_SYNC = process.env.PERMGUARD_VALIDATE_SYNC !== "0";
+const LIVE_ENABLED = !!process.env.REVOKE_LIVE;
+const DO_SYNC = process.env.REVOKE_VALIDATE_SYNC !== "0";
 
 test.describe("findings vs source of truth", () => {
-  test.skip(!LIVE_ENABLED, "Run via `npm run e2e:validate` (sets PERMGUARD_LIVE=1) to enable");
-  test.skip(!API_KEY && DO_SYNC, "Set GEMINI_API_KEY to run the sync step (or PERMGUARD_VALIDATE_SYNC=0)");
+  test.skip(!LIVE_ENABLED, "Run via `npm run e2e:validate` (sets REVOKE_LIVE=1) to enable");
+  test.skip(!API_KEY && DO_SYNC, "Set GEMINI_API_KEY to run the sync step (or REVOKE_VALIDATE_SYNC=0)");
 
   test(`extension findings match ${PLATFORM} page`, async ({ context, sidePanel }) => {
     test.setTimeout(6 * 60_000);

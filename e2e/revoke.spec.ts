@@ -8,21 +8,21 @@ import { resolve } from "path";
 // settings page that the app is actually gone. It NEVER runs unless you name an
 // exact app to revoke, so nothing is removed by accident:
 //
-//   PERMGUARD_PROFILE=.pw-profile GEMINI_API_KEY=AIza... \
-//   PERMGUARD_LIVE_PLATFORM=google PERMGUARD_REVOKE_APP="Some Throwaway App" \
+//   REVOKE_PROFILE=.pw-profile GEMINI_API_KEY=AIza... \
+//   REVOKE_LIVE_PLATFORM=google REVOKE_TARGET_APP="Some Throwaway App" \
 //   npm run e2e:revoke
 //
 // Re-authorizing afterward is on you — pick something disposable.
 
-const PLATFORM = process.env.PERMGUARD_LIVE_PLATFORM || "google";
+const PLATFORM = process.env.REVOKE_LIVE_PLATFORM || "google";
 const API_KEY = process.env.GEMINI_API_KEY || "";
-const LIVE_ENABLED = !!process.env.PERMGUARD_LIVE;
-const TARGET = process.env.PERMGUARD_REVOKE_APP || "";
+const LIVE_ENABLED = !!process.env.REVOKE_LIVE;
+const TARGET = process.env.REVOKE_TARGET_APP || "";
 
 test.describe("revocation vs source of truth", () => {
   test.skip(!LIVE_ENABLED, "Run via `npm run e2e:revoke`");
   test.skip(!API_KEY, "Set GEMINI_API_KEY (revocation uses AI navigation)");
-  test.skip(!TARGET, "Set PERMGUARD_REVOKE_APP='Exact App Name' to authorize a destructive revoke");
+  test.skip(!TARGET, "Set REVOKE_TARGET_APP='Exact App Name' to authorize a destructive revoke");
 
   test(`revoking "${TARGET}" removes it from ${PLATFORM}`, async ({ context, sidePanel }) => {
     test.setTimeout(6 * 60_000);

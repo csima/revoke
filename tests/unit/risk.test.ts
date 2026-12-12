@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inferRisk, riskFromScopes } from "../../src/lib/risk";
+import { inferRisk, rankScopes, riskFromScopes, summarizeScopes } from "../../src/lib/risk";
 
 describe("risk", () => {
   it("no permission data is unknown, not low", () => {
@@ -50,5 +50,22 @@ describe("risk", () => {
     expect(inferRisk(["Read access to code and metadata", "Access to selected repositories only"])).toBe("medium");
     expect(inferRisk(["No permissions", "Access to all repositories"])).toBe("low");
     expect(inferRisk(["No permissions", "No repository access"])).toBe("low");
+  });
+  it("ranks permissions most sensitive first and keeps page order within a level", () => {
+    expect(rankScopes(["See your calendar", "Show notifications", "Send email on your behalf", "See your contacts", "Delete your files"])).toEqual([
+      { scope: "Send email on your behalf", level: "high" },
+      { scope: "Delete your files", level: "high" },
+      { scope: "See your calendar", level: "medium" },
+      { scope: "See your contacts", level: "medium" },
+      { scope: "Show notifications", level: "low" },
+    ]);
+    expect(rankScopes(["", "  "])).toEqual([]);
+    expect(rankScopes(null)).toEqual([]);
+  });
+  it("summarises an app by its most sensitive permission", () => {
+    expect(summarizeScopes(["See your calendar", "Send email on your behalf", "Show notifications"])).toBe("Send email on your behalf +2 more");
+    expect(summarizeScopes(["Show notifications"])).toBe("Show notifications");
+    expect(summarizeScopes([])).toBeNull();
+    expect(summarizeScopes(undefined)).toBeNull();
   });
 });

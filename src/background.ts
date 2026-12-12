@@ -45,7 +45,7 @@ function execIn<T = any>(tabId: number, func: (...a: any[]) => any, args: any[] 
 }
 
 // ── Debug logger ──────────────────────────────────────────────────────────────
-// Stored under 'debugLogs' (newest first, last 20) and shown in the Debug tab.
+// Stored under 'debugLogs' (newest first, last 20) and shown in the debug log (Settings).
 async function saveDebugLog(log: DebugLog) {
   await mutate<DebugLog[]>("debugLogs", [], logs => {
     logs.unshift(log);
@@ -135,16 +135,26 @@ function mutateApps(fn: (apps: AppEntry[]) => AppEntry[] | void): Promise<AppEnt
 }
 async function updateApp(updated: AppEntry): Promise<AppEntry> {
   let stored: AppEntry = updated;
+  // A risk level the user sets, or hands back to the automatic rating, is a
+  // decision worth finding again later, so it goes in the activity log.
+  let riskChange: string | null = null;
   await mutateApps(apps => {
     const idx = apps.findIndex(a => a.id === updated.id);
     if (idx < 0) return;
-    const next = { ...apps[idx], ...updated };
+    const before = apps[idx];
+    const next = { ...before, ...updated };
     // Clearing a manual risk level returns the app to its automatic rating.
     if (updated.riskOverride === false) {
       next.riskLevel = next.platform === "chrome" ? inferRisk(next.scopes || []) : riskFromScopes(next.scopes);
+      if (before.riskOverride) riskChange = "Risk level back to the automatic rating";
+    } else if (updated.riskOverride === true && (!before.riskOverride || before.riskLevel !== next.riskLevel)) {
+      riskChange = `Marked as ${next.riskLevel} risk`;
     }
     apps[idx] = stored = next;
   });
+  if (riskChange) {
+    await addAuditEntry({ platform: stored.platform, action: "risk", appName: stored.name, detail: riskChange });
+  }
   return stored;
 }
 async function deleteApp(id: string) {
@@ -773,7 +783,7 @@ function canEnrichScopes(platform: string): boolean {
 
 type EnrichResponse = { scopes: string[]; riskLevel: string; authorizedDate: string | null; enriched: boolean; error?: string };
 
-// On demand, for one app (the detail drawer calls this).
+// On demand, for one app (the app detail screen calls this).
 async function enrichAppScopes(given: AppEntry): Promise<EnrichResponse> {
   const app = (await getApps()).find(a => a.id === given.id) || given;
   const unchanged = (error?: string): EnrichResponse =>

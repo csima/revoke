@@ -44,7 +44,8 @@ const uninstallCalls = (page: Page) => page.evaluate(() => (window as any).__uni
 
 async function clickUninstall(page: Page, name: string) {
   const row = page.locator(`[data-testid="app-row"][data-platform="chrome"][data-app-name="${name}"]`);
-  await row.getByTestId("app-revoke").click();
+  await row.click();
+  await page.getByTestId("detail-revoke").click();
   // Chrome asks for itself, so Revoke's own confirmation dialog is not shown.
   await expect(page.getByTestId("revoke-confirm")).toHaveCount(0);
   await expect(page.getByTestId("revoke-overlay")).toHaveAttribute("data-all-done", "true", { timeout: 30_000 });
@@ -145,7 +146,8 @@ test.describe("chrome extension uninstall from the side panel", () => {
     expect((await storedApps(sidePanel))[0].status).toBe("active");
     const tab = await opened;
     // Chrome drops the ?id= for an id it does not know, so only the page is checked.
-    expect(tab.url()).toMatch(/^chrome:\/\/extensions\//);
+    // The tab is announced before its address commits, so wait for it.
+    await expect.poll(() => tab.url()).toMatch(/^chrome:\/\/extensions\//);
     await tab.close();
   });
 

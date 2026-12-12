@@ -4,6 +4,11 @@ Revoke is a Chrome MV3 extension for auditing and revoking third-party app
 access across Google, GitHub, LinkedIn, Facebook, Microsoft, X, Discord, and
 installed Chrome extensions from one side panel.
 
+<p align="center">
+  <img src="store-assets/panel/01-dashboard-unified.png" width="300" alt="The Revoke side panel listing connected apps from every platform with their risk levels">
+  <img src="store-assets/panel/03-app-detail-permissions.png" width="300" alt="An app's detail view with its permissions, risk level and the Revoke Access button">
+</p>
+
 There is no app server. Settings, findings, audit history, and debug logs are
 stored in `chrome.storage.local`. Sync and revoke use deterministic DOM
 extractors. If you add a Gemini API key, a page that the extractors cannot read
@@ -12,16 +17,18 @@ Revoke never signs in for you and never handles your passwords.
 
 ## Features
 
-- **Unified permission dashboard** — View connected apps across every supported
-  platform, with search and filters for platform, risk, and status. Platform pills
-  let you sync or focus on a single provider (e.g. **Sync Discord**).
+- **One list, worst first** — Connected apps across every supported platform
+  are grouped by risk, so what needs attention is at the top; each row says in
+  plain words what the app can do. A summary line counts the high-risk apps,
+  and you can filter by risk, search by name, or focus on one platform (the
+  Sync button then syncs just that one, e.g. **Sync Discord**).
 - **Data-first sync** — Direct platform pages are opened in background tabs and
   scraped with deterministic DOM/API extractors before falling back to AI.
 - **Progressive permission enrichment** — After sync, Google and Microsoft apps
   are enriched in the background: each app's detail page is visited to fetch
   real permission scopes, recompute risk, and (for Google) the authorized date.
-  A live **Collecting permissions…** progress bar shows status while you keep
-  using the app list.
+  A live **Reading Google permissions** progress bar shows status while you
+  keep using the app list.
 - **Optional Gemini fallback** — When a settings page cannot be read
   deterministically, Gemini vision can click through account pickers and
   consent banners and read the app list from screenshots. It cannot type, has
@@ -33,31 +40,37 @@ Revoke never signs in for you and never handles your passwords.
   buttons are only clicked inside a confirmation dialog, and success is only
   reported after the app is seen to be gone. Chrome extensions are uninstalled
   via `chrome.management`.
-- **Confirmation before revoking** — Single and bulk revokes first show the
-  exact list of apps that will be removed; nothing is sent to a platform until
-  you confirm. (Chrome shows its own dialog for extension uninstalls.)
-- **Revoke progress overlay** — Single-app and bulk revokes show a full-screen
-  progress view with per-app status, a progress bar, and a note that the
-  platform settings page is opened in the background (revokes can take a moment).
+- **Confirmation before revoking** — Revoking one app, or reviewing a whole
+  risk group with **Review all**, first shows the exact list of apps that will
+  be removed; in a group you can untick any you want to keep. Nothing is sent
+  to a platform until you confirm. (Chrome shows its own dialog for extension
+  uninstalls.)
+- **Revoke progress** — Every revoke shows a full-screen progress view with
+  per-app status. An app that could not be revoked says why and offers **Try
+  again** (and **Sign in** when that is the cause). The run can be left going
+  in the background while you keep using the list.
   Chrome extensions can be uninstalled when active or disabled (policy-blocked
   installs open `chrome://extensions` when uninstall is not allowed).
 - **Risk scoring and overrides** — Infer high/medium/low risk from permission
   scopes, then manually override risk levels per app. Only basic sign-in
   permissions rate low; anything unrecognised is medium. Apps whose permissions
-  the platform does not show are marked **unknown** rather than low.
-- **Notes and audit log** — Add notes to app records and keep a timestamped log
-  of sync and revoke activity.
+  the platform does not show are **not rated** rather than low. Each app's
+  page lists its permissions with the sensitive ones first and says why it is
+  rated high.
+- **Notes and activity** — Add notes to app records. The **Activity** tab keeps
+  a day-by-day log of every sync, revoke and manual risk change, kept in this
+  browser only.
 - **Multiple Google accounts** — Google keeps several accounts signed in side
   by side (`/u/0`, `/u/1`, …). Add them under **Settings → Google accounts**
   and each one is synced, enriched and revoked against its own pages. Every
   other platform has a single signed-in account per browser profile.
-- **Debug tools** — Inspect live AI navigation/extraction logs, sync summaries,
-  tier/fallback diagnostics, and exported debug JSON from the side panel.
-- **Report a bug** — Debug tab or Settings: auto-collected logs are scanned for
+- **Debug tools** — **Settings → Debug log** shows live AI navigation/extraction
+  steps, sync summaries, tier/fallback diagnostics, and exports debug JSON.
+- **Report a bug** — From Settings or the debug log: auto-collected logs are scanned for
   secrets (API keys, screenshots, account emails, app names, tokens in
   URLs/text, etc.); the UI lists what was checked and removed before you edit and
-  email the export (mailto; no server). Set the recipient in **Settings → Bug
-  reports** or `DEFAULT_BUG_REPORT_EMAIL` in `src/lib/bug-report.ts`.
+  email the export (mailto; no server). Set the recipient in **Settings → Help**
+  or `DEFAULT_BUG_REPORT_EMAIL` in `src/lib/bug-report.ts`.
 
 ## Supported platforms
 
@@ -121,7 +134,7 @@ After sync saves the app list:
   - For **Google**, real-clicks **See details** via CDP (synthetic clicks are
     ignored) to reach the full scope list and **Linked on: &lt;date&gt;** on the
     sub-page.
-  - Saves incrementally so the side panel and detail drawer update without refresh.
+  - Saves incrementally so the side panel and the open app screen update without refresh.
 - **`ENRICH_APP`** runs the same logic on demand when you open an app whose
   permissions or date are still empty.
 
@@ -165,9 +178,9 @@ serves a complete, quiet, empty list page for longer than that half minute.
 Reading the page cannot tell that apart from a real removal; a later sync
 would show the app again and mark it active.
 
-All revokes (single or bulk) use the same **Revoke overlay**: progress bar,
-current app name, platform label, and per-row Queued / Revoking… / Revoked /
-Failed states.
+All revokes (one app or a reviewed group) use the same progress screen: a
+progress bar, what is happening to the current app, and a row per app that
+reads Queued, Revoking…, Verified gone, or Not revoked with the reason.
 
 ## Install for development
 
@@ -186,15 +199,15 @@ Then load the extension in Chrome:
 ## Extension setup
 
 1. Click the Revoke toolbar icon to open the side panel.
-2. Click **Sync All** (or pick a platform pill, e.g. Discord, then **Sync Discord**)
-   to scan with deterministic extractors.
-3. Wait for **Collecting permissions…** to finish for Google/Microsoft (or open
+2. Click **Sync** (or pick a platform from the platform menu, e.g. Discord, then
+   **Sync Discord**) to scan with deterministic extractors.
+3. Wait for **Reading … permissions** to finish for Google/Microsoft (or open
    an app to enrich it immediately).
-4. If a platform reports **Login required**, click **Sign In**, authenticate in
-   the opened tab, then run sync again.
+4. If a platform says you are signed out, click **Sign in to …**, authenticate
+   in the opened tab, then **Retry** that platform.
 5. To enable AI fallback, open **Settings**, paste a
    [Gemini API key](https://aistudio.google.com/app/apikey), choose a model, and
-   keep **Enable AI fallback** on.
+   keep **Use Gemini when a page can't be read** on.
 6. Optional: if you are signed in to several Google accounts, add them under
    **Settings → Google accounts** so each one is synced.
 
@@ -278,9 +291,17 @@ src/
   background.ts          Service worker: sync, enrichment, revoke, storage
   sidepanel.html         Extension side panel HTML shell
   sidepanel.tsx          React entry point
+  sidepanel.css          Design tokens, bundled fonts and shared styles
   components/
-    App.tsx              React side panel UI
+    App.tsx              Side panel shell: app list, filters, sync and revoke runs
+    Detail.tsx           One app: permissions, risk level, note, revoke
+    SyncScreen.tsx       Sync progress, per platform
+    RevokeFlow.tsx       Confirmation sheet and revoke progress
+    ActivityView.tsx     Day-by-day log of syncs, revokes and changes
+    SettingsView.tsx     Google accounts, AI fallback, help, data
+    DebugView.tsx        Live step log and sync run summaries
     BugReportModal.tsx   Bug report flow with privacy sanitization
+    shared.tsx           Platform icons, labels and helpers shared by the screens
   page/                  Functions injected into platform pages (one per platform):
                          list extraction and the revoke steps
   lib/
@@ -290,10 +311,12 @@ src/
     merge.ts             Stable ids and sync merge rules (pure)
     store.ts             Serialized chrome.storage read-modify-write
     risk.ts              Scope normalization and risk inference
+    activity.ts          Grouping and wording for the activity log
     types.ts             Shared TypeScript types
 tests/unit/              vitest unit tests for src/lib
 public/
   manifest.json          MV3 manifest (version + host permissions)
+  licenses/              Licence texts for the bundled fonts
   icons/                 Extension icons
 e2e/
   fixtures.ts            Real Chromium extension harness + profile cache reset
@@ -333,7 +356,7 @@ npm run e2e
 Default deterministic tests:
 
 - `smoke.spec.ts` — side panel loads and tabs switch.
-- `chrome-sync.spec.ts` — **Sync All** discovers the bundled fixture extension
+- `chrome-sync.spec.ts` — **Sync** discovers the bundled fixture extension
   via `chrome.management`.
 - `settings.spec.ts` — saving the Gemini key and model persists to
   `chrome.storage.local`.
@@ -356,26 +379,26 @@ hand once, then reuse that session:
 ```bash
 # 1) Open a headed browser and sign in manually (Chrome for Testing, not daily Chrome).
 npm run e2e:repair   # if you see "Something went wrong when opening your profile"
-PERMGUARD_LIVE_PLATFORM=discord npm run e2e:profile
+REVOKE_LIVE_PLATFORM=discord npm run e2e:profile
 
 # 2) Clear stale extension service-worker cache after rebuilding (optional).
-PERMGUARD_PROFILE=.pw-profile npm run e2e:reset
+REVOKE_PROFILE=.pw-profile npm run e2e:reset
 
 # 3) Reuse the saved profile for live sync.
-PERMGUARD_PROFILE=.pw-profile GEMINI_API_KEY=AIza... \
-  PERMGUARD_LIVE_PLATFORM=google npm run e2e:live
+REVOKE_PROFILE=.pw-profile GEMINI_API_KEY=AIza... \
+  REVOKE_LIVE_PLATFORM=google npm run e2e:live
 ```
 
 Additional opt-in checks:
 
 ```bash
 # Compare extension findings with an independent DOM oracle.
-PERMGUARD_PROFILE=.pw-profile GEMINI_API_KEY=AIza... \
-  PERMGUARD_LIVE_PLATFORM=google npm run e2e:validate
+REVOKE_PROFILE=.pw-profile GEMINI_API_KEY=AIza... \
+  REVOKE_LIVE_PLATFORM=google npm run e2e:validate
 
 # Destructive: revoke exactly one named app and verify it disappeared.
-PERMGUARD_PROFILE=.pw-profile GEMINI_API_KEY=AIza... \
-  PERMGUARD_LIVE_PLATFORM=google PERMGUARD_REVOKE_APP="Some Throwaway App" \
+REVOKE_PROFILE=.pw-profile GEMINI_API_KEY=AIza... \
+  REVOKE_LIVE_PLATFORM=google REVOKE_TARGET_APP="Some Throwaway App" \
   npm run e2e:revoke
 ```
 
@@ -383,11 +406,11 @@ Notes:
 
 - Tests use Chrome for Testing (`channel: chromium`) because recent Chrome
   stable builds no longer honor `--load-extension` in this setup.
-- `PERMGUARD_PROFILE` contains real login cookies and is gitignored. Treat it as
+- `REVOKE_PROFILE` contains real login cookies and is gitignored. Treat it as
   secret material.
 - `npm run e2e:live`, `npm run e2e:validate`, and `npm run e2e:revoke` set
-  `PERMGUARD_LIVE=1`; default test runs skip those specs.
-- Playwright fixtures call `resetExtensionCache` when `PERMGUARD_PROFILE` is set
+  `REVOKE_LIVE=1`; default test runs skip those specs.
+- Playwright fixtures call `resetExtensionCache` when `REVOKE_PROFILE` is set
   so rebuilt extension code loads without wiping login cookies.
 - `e2e:profile` runs `e2e:repair` first to avoid profile lock errors from
   force-killed test browsers.
@@ -429,3 +452,8 @@ into `releases/revoke-1.2.2.zip` for the Chrome Web Store.
 ## License
 
 [MIT](LICENSE).
+
+The side panel bundles two typefaces, [Inter](https://github.com/rsms/inter) and
+[Space Grotesk](https://github.com/floriankarsten/space-grotesk), both under the
+SIL Open Font License 1.1. Their licence texts ship with the extension in
+`licenses/`.

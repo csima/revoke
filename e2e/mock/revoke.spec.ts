@@ -243,12 +243,13 @@ test.describe("revoke confirmation in the side panel", () => {
     const row = sidePanel.locator('[data-testid="app-row"][data-app-name="Zoom"]');
     const dialog = sidePanel.getByTestId("revoke-confirm");
 
-    // A double-click on the Revoke icon must not confirm: in a narrow panel the
-    // dialog's red button appears right under the pointer. Click the icon and,
-    // 50 ms later, the confirm button — as the second click of a double-click would.
+    // A double-click on "Revoke access" must not confirm: the sheet's red
+    // button appears right under the pointer. Click the button and, 50 ms
+    // later, the confirm button — as the second click of a double-click would.
+    await row.click();
+    await sidePanel.getByTestId("detail-revoke").waitFor();
     const armedAtSecondClick = await sidePanel.evaluate(async () => {
-      const r = document.querySelector('[data-testid="app-row"][data-app-name="Zoom"]')!;
-      (r.querySelector('[data-testid="app-revoke"]') as HTMLElement).click();
+      (document.querySelector('[data-testid="detail-revoke"]') as HTMLElement).click();
       await new Promise(res => setTimeout(res, 50));
       const ok = document.querySelector('[data-testid="revoke-confirm-ok"]') as HTMLButtonElement | null;
       if (!ok) return "no dialog";
@@ -270,7 +271,7 @@ test.describe("revoke confirmation in the side panel", () => {
     await expect(dialog).toHaveCount(0);
     expect(mock.revoked).toEqual([]);
 
-    await row.getByTestId("app-revoke").click();
+    await sidePanel.getByTestId("detail-revoke").click();
 
     // The dialog names exactly what will be revoked.
     await expect(dialog).toBeVisible();
@@ -286,7 +287,7 @@ test.describe("revoke confirmation in the side panel", () => {
     await expect(row).toHaveAttribute("data-status", "active");
 
     // Confirming runs the revoke and shows progress.
-    await row.getByTestId("app-revoke").click();
+    await sidePanel.getByTestId("detail-revoke").click();
     await sidePanel.getByTestId("revoke-confirm-ok").click();
     const overlay = sidePanel.getByTestId("revoke-overlay");
     await expect(overlay).toHaveAttribute("data-all-done", "true", { timeout: 60_000 });
@@ -296,31 +297,45 @@ test.describe("revoke confirmation in the side panel", () => {
     await expect(sidePanel.locator('[data-testid="app-row"][data-app-name="ZoomInfo"]')).toHaveAttribute("data-status", "active");
   });
 
-  test("the detail drawer and bulk revoke go through the same confirmation", async ({ sidePanel, mock }) => {
+  test("the detail screen and reviewing a group go through the same confirmation", async ({ sidePanel, mock }) => {
     await fresh(sidePanel);
     await send(sidePanel, { type: "SYNC_PLATFORM", platform: "linkedin" });
     await sidePanel.reload();
     await sidePanel.getByTestId("app-root").waitFor();
 
-    // Drawer button.
+    // Detail screen button.
     await sidePanel.locator('[data-testid="app-row"][data-app-name="ZoomInfo"]').click();
     await sidePanel.getByTestId("detail-revoke").click();
     await expect(sidePanel.getByTestId("revoke-confirm-item")).toHaveAttribute("data-app-name", "ZoomInfo");
     await sidePanel.getByTestId("revoke-confirm-cancel").click();
+    await sidePanel.getByTestId("detail-close").click();
 
-    // Bulk: both selected apps are listed by name.
-    for (const name of ["Zoom", "ZoomInfo"]) {
-      await sidePanel.locator(`[data-testid="app-row"][data-app-name="${name}"]`).getByTestId("app-select").check();
-    }
-    await sidePanel.getByTestId("bulk-revoke").click();
+    // Reviewing a group: every app in it is listed by name.
+    await sidePanel.getByTestId("group-review-unknown").click();
     const names = await sidePanel.getByTestId("revoke-confirm-item").evaluateAll(els => els.map(e => e.getAttribute("data-app-name")).sort());
     expect(names).toEqual(["Zoom", "ZoomInfo"]);
+
+    // Unticking every app leaves nothing to confirm.
+    for (const name of ["Zoom", "ZoomInfo"]) {
+      await sidePanel.locator(`[data-testid="revoke-confirm-item"][data-app-name="${name}"]`).getByTestId("revoke-confirm-pick").uncheck();
+    }
+    await expect(sidePanel.getByTestId("revoke-confirm-ok")).toBeDisabled();
     await sidePanel.getByTestId("revoke-confirm-cancel").click();
     await sidePanel.waitForTimeout(1000);
     expect(mock.revoked).toEqual([]);
 
-    // Confirming the bulk dialog revokes exactly the listed apps, each once.
-    await sidePanel.getByTestId("bulk-revoke").click();
+    // An unticked app is left alone: only what is still ticked is revoked.
+    await sidePanel.getByTestId("group-review-unknown").click();
+    await sidePanel.locator('[data-testid="revoke-confirm-item"][data-app-name="ZoomInfo"]').getByTestId("revoke-confirm-pick").uncheck();
+    await sidePanel.getByTestId("revoke-confirm-ok").click();
+    await expect(sidePanel.getByTestId("revoke-overlay")).toHaveAttribute("data-all-done", "true", { timeout: 120_000 });
+    await sidePanel.getByTestId("revoke-done").click();
+    expect(mock.revoked.map(r => r.name)).toEqual(["Zoom"]);
+    await expect(sidePanel.locator('[data-testid="app-row"][data-app-name="ZoomInfo"]')).toHaveAttribute("data-status", "active");
+
+    // Confirming with everything ticked revokes exactly the listed apps, each once.
+    await sidePanel.locator('[data-testid="app-row"][data-app-name="ZoomInfo"]').click();
+    await sidePanel.getByTestId("detail-revoke").click();
     await sidePanel.getByTestId("revoke-confirm-ok").click();
     await expect(sidePanel.getByTestId("revoke-overlay")).toHaveAttribute("data-all-done", "true", { timeout: 120_000 });
     expect(mock.revoked.map(r => r.name).sort()).toEqual(["Zoom", "ZoomInfo"]);
