@@ -1,453 +1,193 @@
 # Revoke
 
-Revoke is a Chrome MV3 extension for auditing and revoking third-party app
-access across Google, GitHub, LinkedIn, Facebook, Microsoft, X, Discord, and
-installed Chrome extensions from one side panel.
+**See every app that can reach your accounts, and remove the ones you no longer
+want, from one side panel in Chrome.**
 
 <p align="center">
-  <img src="store-assets/panel/01-dashboard-unified.png" width="300" alt="The Revoke side panel listing connected apps from every platform with their risk levels">
-  <img src="store-assets/panel/03-app-detail-permissions.png" width="300" alt="An app's detail view with its permissions, risk level and the Revoke Access button">
+  <img src="store-assets/panel/01-dashboard-unified.png" width="260" alt="The Revoke side panel listing connected apps from every platform, riskiest first">
+  <img src="store-assets/panel/03-app-detail-permissions.png" width="260" alt="One app's page: why it is high risk, what it can do, and the Revoke access button">
+  <img src="store-assets/panel/09-confirm-before-revoke.png" width="260" alt="The confirmation sheet that lists exactly what will be removed before anything happens">
 </p>
 
-There is no app server. Settings, findings, audit history, and debug logs are
-stored in `chrome.storage.local`. Sync and revoke use deterministic DOM
-extractors. If you add a Gemini API key, a page that the extractors cannot read
-can instead be read from screenshots, which are sent to Google's Gemini API.
-Revoke never signs in for you and never handles your passwords.
+Every time you click "Sign in with Google" or "Connect your GitHub", an app gets
+access to your account. Most of them keep that access for years after you stop
+using them. Each one is a way into your email, files or code that you have
+forgotten about.
 
-## Features
+Revoke finds those apps on Google, GitHub, LinkedIn, Facebook, Microsoft, X and
+Discord, along with the extensions installed in Chrome. It puts the riskiest
+ones at the top, tells you in plain words what each one can do, and removes the
+ones you choose.
 
-- **One list, worst first** — Connected apps across every supported platform
-  are grouped by risk, so what needs attention is at the top; each row says in
-  plain words what the app can do. A summary line counts the high-risk apps,
-  and you can filter by risk, search by name, or focus on one platform (the
-  Sync button then syncs just that one, e.g. **Sync Discord**).
-- **Data-first sync** — Direct platform pages are opened in background tabs and
-  scraped with deterministic DOM/API extractors before falling back to AI.
-- **Progressive permission enrichment** — After sync, Google and Microsoft apps
-  are enriched in the background: each app's detail page is visited to fetch
-  real permission scopes, recompute risk, and (for Google) the authorized date.
-  A live **Reading Google permissions** progress bar shows status while you
-  keep using the app list.
-- **Optional Gemini fallback** — When a settings page cannot be read
-  deterministically, Gemini vision can click through account pickers and
-  consent banners and read the app list from screenshots. It cannot type, has
-  no credentials, and can only navigate within the platform's own hosts; a
-  sign-in form always becomes a **Sign In** prompt for you.
-- **Deterministic revocation** — Platform-specific DOM automation revokes access
-  for Google, GitHub, LinkedIn, Facebook, Microsoft, X, and Discord (Facebook uses CDP
-  real clicks for React UIs). The app is matched by its exact name, confirm
-  buttons are only clicked inside a confirmation dialog, and success is only
-  reported after the app is seen to be gone. Chrome extensions are uninstalled
-  via `chrome.management`.
-- **Confirmation before revoking** — Revoking one app, or reviewing a whole
-  risk group with **Review all**, first shows the exact list of apps that will
-  be removed; in a group you can untick any you want to keep. Nothing is sent
-  to a platform until you confirm. (Chrome shows its own dialog for extension
-  uninstalls.)
-- **Revoke progress** — Every revoke shows a full-screen progress view with
-  per-app status. An app that could not be revoked says why and offers **Try
-  again** (and **Sign in** when that is the cause). The run can be left going
-  in the background while you keep using the list.
-  Chrome extensions can be uninstalled when active or disabled (policy-blocked
-  installs open `chrome://extensions` when uninstall is not allowed).
-- **Risk scoring and overrides** — Infer high/medium/low risk from permission
-  scopes, then manually override risk levels per app. Only basic sign-in
-  permissions rate low; anything unrecognised is medium. Apps whose permissions
-  the platform does not show are **not rated** rather than low. Each app's
-  page lists its permissions with the sensitive ones first and says why it is
-  rated high.
-- **Notes and activity** — Add notes to app records. The **Activity** tab keeps
-  a day-by-day log of every sync, revoke and manual risk change, kept in this
-  browser only.
-- **Multiple Google accounts** — Google keeps several accounts signed in side
-  by side (`/u/0`, `/u/1`, …). Add them under **Settings → Google accounts**
-  and each one is synced, enriched and revoked against its own pages. Every
-  other platform has a single signed-in account per browser profile.
-- **Debug tools** — **Settings → Debug log** shows live AI navigation/extraction
-  steps, sync summaries, tier/fallback diagnostics, and exports debug JSON.
-- **Report a bug** — From Settings or the debug log: auto-collected logs are scanned for
-  secrets (API keys, screenshots, account emails, app names, tokens in
-  URLs/text, etc.); the UI lists what was checked and removed before you edit and
-  email the export (mailto; no server). Set the recipient in **Settings → Help**
-  or `DEFAULT_BUG_REPORT_EMAIL` in `src/lib/bug-report.ts`.
+## What it does
 
-## Supported platforms
+- **Finds everything in one place.** One list instead of eight different
+  settings pages.
+- **Shows the risky ones first.** Apps that can send, change or delete things
+  in your account are marked high risk and listed first, with the reason.
+- **Removes access for you.** Pick an app, confirm, and Revoke does the clicks
+  on the platform's own settings page.
+- **Keeps a record.** The Activity tab lists every scan and every removal, so
+  you can see what was done and when.
 
-| Platform | Sync | Revoke | List sync | Permissions & metadata |
-| --- | --- | --- | --- | --- |
-| Chrome extensions | Yes | Yes (uninstall) | `chrome.management` — name, version, enabled, install type, scopes | No install date via extension API; `firstSeen` when Revoke first scans |
-| Google | Yes | Yes (DOM) | DOM at `myaccount.google.com/connections` | Background enrichment: scopes from detail pages; **Linked on** date from **See details** sub-page |
-| GitHub | Yes | Yes (DOM) | Same-origin HTML for three lists: authorized OAuth apps, authorized GitHub Apps, installed GitHub Apps (kept as separate entries) | Permissions read from each app's own page during sync; last-used text; install date for installations |
-| LinkedIn | Yes | Yes (DOM) | DOM on permitted services | List page only (name + icon); no inline scopes |
-| Facebook | Yes | Yes (CDP) | DOM on Apps and Websites (**Added on** in row text) | List page only; revoke uses CDP mouse events |
-| Microsoft | Yes | Yes (DOM) | DOM at `account.live.com/consent/Manage` (personal accounts) | Background enrichment: scopes from consent Edit pages |
-| X | Yes | Yes (DOM) | DOM at `x.com/settings/connected_apps` | List page only (name + icon); sign in to X in the browser first |
-| Discord | Yes | Yes (DOM) | DOM at `discord.com/channels/@me/settings/authorized-apps` | List page only (name + icon); sign in to Discord in the browser first |
+## Private by design
 
-AI fallback (navigation + extraction, for sync only) is available when enabled
-and a Gemini API key is configured. Revocation is always deterministic.
+Revoke is built so that your information has nowhere to go.
 
-## How sync works
+- **No account and no servers.** There is nothing to sign up for. Revoke has no
+  server of its own, so it has nowhere to send your data.
+- **Everything stays in your browser.** Your app list, notes, activity log and
+  settings are stored on your device, inside Chrome. **Settings → Clear all
+  data** wipes the app list and history, and uninstalling Revoke removes
+  everything.
+- **It never sees your passwords.** Revoke works with the accounts you are
+  already signed in to. If you are signed out somewhere, it asks you to sign in
+  yourself on that site's own page. It does not ask for, store or type
+  passwords.
+- **No tracking.** No analytics, no advertising, nothing sold or shared.
+- **It asks for the sites it supports, not the whole web.** Revoke requests
+  access to the platforms listed below and nothing else. It works only in
+  background tabs that it opens itself, on those platforms' settings pages.
+- **AI is off unless you turn it on.** See [Optional AI help](#optional-ai-help).
+- **Open source.** All of the code is in this repository, under the MIT
+  licence, for anyone to read.
 
-1. The background service worker receives `SYNC_PLATFORM` or `SYNC_ALL` from the
-   side panel.
-2. Chrome extensions are read directly with `chrome.management.getAll()`.
-3. Other platforms first use a direct settings URL and inject a self-contained
-   extractor with `chrome.scripting.executeScript`.
-4. If the direct extractor returns a login wall, the side panel shows a sign-in
-   action. If it returns too little data or cannot read the page, Revoke
-   falls back to Gemini when AI fallback is enabled and an API key is saved;
-   otherwise the platform row shows an error with **Retry**.
-5. Gemini navigation opens the target page, captures screenshots with the
-   `debugger` permission, asks the model for one JSON action at a time (click,
-   scroll, wait, or navigate within the platform's own hosts), executes the
-   action, and repeats until the target settings page is confirmed.
-6. Gemini extraction scrolls through the confirmed page and extracts visible app
-   records from screenshots.
-7. Results are normalized to `AppEntry` records with stable ids, risk-scored,
-   and merged into the stored list *as it is at that moment* (inside a storage
-   lock): notes, risk overrides, tags and enriched permissions are kept, apps
-   the platform no longer lists are dropped, and revoked entries stay as
-   history. The sync is recorded in the audit log.
-8. For **Google** and **Microsoft**, a non-blocking background pass then visits
-   each app's detail page (one reused tab) to fill in permissions and risk.
-   Progress is written to `chrome.storage.local` (`enrichProgress`) and the UI
-   updates live via `chrome.storage.onChanged`.
+Information leaves your browser in only three cases:
 
-List pages only expose app name and icon for most platforms; permissions and
-Google's authorized date live on per-app detail pages, so they appear
-progressively after sync rather than blocking the initial listing.
+1. Your browser talks to each platform's own website, as it does whenever you
+   visit your account settings.
+2. You turn on the optional AI help, which sends screenshots of a settings page
+   to Google under your own key.
+3. You choose to email a bug report. Revoke writes it on your device and strips
+   out keys, email addresses, tokens and the names of your apps first, and you
+   see it before you send it.
 
-Account pickers, "Stay signed in?" prompts, and cookie banners are treated as
-navigation steps. Sign-in forms, CAPTCHA, SMS codes, hardware keys, and
-phone-call verification need a human: the platform row shows **Sign In**.
+The full detail is in the [privacy policy](docs/PRIVACY.md).
 
-## Permission enrichment (Google & Microsoft)
+## Careful about what it removes
 
-After sync saves the app list:
+Removing access is the one thing Revoke does that changes your accounts, so it
+is the part built most cautiously.
 
-- **`enrichPlatformInBackground`** collects detail-page URLs once, then for each
-  app still missing scopes (or, for Google, missing `authorizedDate`):
-  - Opens the detail page in a background tab.
-  - Scrapes verb-prefixed permission lines from visible page text.
-  - For **Google**, real-clicks **See details** via CDP (synthetic clicks are
-    ignored) to reach the full scope list and **Linked on: &lt;date&gt;** on the
-    sub-page.
-  - Saves incrementally so the side panel and the open app screen update without refresh.
-- **`ENRICH_APP`** runs the same logic on demand when you open an app whose
-  permissions or date are still empty.
+- **Nothing happens until you confirm.** Revoke first shows the exact list of
+  apps it is about to remove. When you review a whole group, you can untick any
+  you want to keep.
+- **It removes only the app you picked.** Apps are matched by their exact name,
+  so "Git" is never mistaken for "GitHub Desktop".
+- **It checks its own work.** Revoke reports an app as removed only after it
+  reloads the platform's list and sees that the app is gone. If it cannot
+  confirm that, it says so and tells you why.
+- **No AI is involved in removing anything.** Removal always follows fixed,
+  tested steps on the platform's own settings page.
+- **Every change is tested** against practice copies of each platform's
+  settings pages, including look-alike app names and pages that fail to load.
 
-Re-sync preserves previously enriched scopes, risk, and authorized dates via
-the merge rules in `src/lib/merge.ts`.
+Two things to know:
 
-**Timing:** Google enrichment visits one detail page per app (~10–15 s each when
-including **See details**). A full account with ~80 apps can take 15–20 minutes
-in the background on first run; the progress bar shows `done/total` while the
-list stays interactive.
+- Removing an app's access cannot be undone from Revoke. To use that app again,
+  connect it again from the app itself.
+- Platforms change their settings pages from time to time. When Revoke cannot
+  read a page, it tells you instead of guessing.
 
-## Revocation
+## Install
 
-- **Chrome** — the side panel calls `chrome.management.uninstall()` for active or
-  disabled extensions (Chrome shows its own confirmation), and the background records
-  the uninstall only once Chrome no longer lists the extension. A policy-installed
-  extension is disabled instead; any other failure opens `chrome://extensions`.
-- **Google / GitHub / LinkedIn / Microsoft / X / Discord** — Multi-step DOM flows
-  on each platform's settings pages, with self-verification that the app disappeared.
-  GitHub uses the control that fits the entry: **Revoke access** for OAuth apps
-  and GitHub App authorizations, **Uninstall** for installed GitHub Apps.
-- **Facebook** — CDP `Input.dispatchMouseEvent` for real clicks through list →
-  detail → confirm modal flows.
+1. Open [Revoke in the Chrome Web Store](https://chromewebstore.google.com/detail/kfkjpbcofdefhigknkbegclopdgnmgci)
+   and click **Add to Chrome**.
+2. Click the Revoke icon in Chrome's toolbar to open the side panel. If you
+   don't see the icon, click the puzzle-piece button and pin Revoke.
 
-If you are signed out of the platform, or its list does not load (before or
-after the revoke), the revoke fails with a message. Success normally means the
-app is gone from a list that still shows your other apps.
+To build it from source instead, see the [development guide](docs/DEVELOPMENT.md).
 
-The one exception is an app that was the only one on the platform: there the
-list is expected to be empty afterwards. An empty list is accepted only when
-the list page is at the right address, shows its own headings, and shows no
-sign-in form, no error message and no loading indicator — and still shows no
-apps when the page is loaded a second time and watched for about half a
-minute. The result then says "it was the only app; … now shows an empty list"
-rather than "verified gone". A page that cannot be read at all (no connection,
-blank page, a different page) is always "could not verify", and an empty page
-is never recorded as "already removed".
+## How to use it
 
-What this cannot rule out: a platform that, while the app is still connected,
-serves a complete, quiet, empty list page for longer than that half minute.
-Reading the page cannot tell that apart from a real removal; a later sync
-would show the app again and mark it active.
+1. **Sign in as usual.** In Chrome, be signed in to the accounts you want to
+   check. Revoke uses those sign-ins; it never asks for a password.
+2. **Click Sync.** Revoke opens each platform's settings page in a background
+   tab and reads the list of connected apps. If you are signed out of a
+   platform, it shows a **Sign in** button for that one.
+3. **Look at the high-risk group first.** Click any app to see what it can do
+   and why it is rated the way it is.
+4. **Click Revoke access** on anything you don't recognise or no longer use,
+   then confirm.
 
-All revokes (one app or a reviewed group) use the same progress screen: a
-progress bar, what is happening to the current app, and a row per app that
-reads Queued, Revoking…, Verified gone, or Not revoked with the reason.
+Good to know:
 
-## Install for development
+- For Google and Microsoft, the list appears straight away and the permissions
+  fill in afterwards, one app at a time. With a lot of apps this can take 15
+  minutes or more. You can keep using the list while it runs.
+- If you use more than one Google account in the same browser, add them under
+  **Settings → Google accounts** so each one is checked.
+- While Revoke is working, Chrome may show a bar saying that Revoke "started
+  debugging this browser". That is expected; see
+  [What Chrome asks you to allow](#what-chrome-asks-you-to-allow).
 
-```bash
-npm install
-npm run build
-```
+## What it covers
 
-Then load the extension in Chrome:
+| Where | Finds apps | Removes access | Shows what each app can do |
+| --- | --- | --- | --- |
+| Chrome extensions | Yes | Yes (uninstalls) | Yes |
+| Google | Yes | Yes | Yes, filled in after the scan |
+| GitHub | Yes | Yes | Yes |
+| Microsoft (personal accounts) | Yes | Yes | Yes, filled in after the scan |
+| LinkedIn | Yes | Yes | No, LinkedIn does not show it |
+| Facebook | Yes | Yes | No, Facebook does not show it |
+| X | Yes | Yes | No, X does not show it |
+| Discord | Yes | Yes | No, Discord does not show it |
 
-1. Open `chrome://extensions`.
-2. Enable **Developer mode**.
-3. Click **Load unpacked**.
-4. Select the generated `dist/` folder.
+When a platform does not show what an app can do, Revoke marks the app **Not
+rated** instead of calling it low risk. You can set the risk level yourself on
+the app's page.
 
-## Extension setup
+## Optional AI help
 
-1. Click the Revoke toolbar icon to open the side panel.
-2. Click **Sync** (or pick a platform from the platform menu, e.g. Discord, then
-   **Sync Discord**) to scan with deterministic extractors.
-3. Wait for **Reading … permissions** to finish for Google/Microsoft (or open
-   an app to enrich it immediately).
-4. If a platform says you are signed out, click **Sign in to …**, authenticate
-   in the opened tab, then **Retry** that platform.
-5. To enable AI fallback, open **Settings**, paste a
-   [Gemini API key](https://aistudio.google.com/app/apikey), choose a model, and
-   keep **Use Gemini when a page can't be read** on.
-6. Optional: if you are signed in to several Google accounts, add them under
-   **Settings → Google accounts** so each one is synced.
+Revoke works without any AI. Occasionally a platform's page cannot be read the
+normal way, for example after a redesign. If you want, Revoke can then use
+Google's Gemini to read that page from screenshots.
 
-## Development
+- It is used only if you add your own
+  [Gemini API key](https://aistudio.google.com/app/apikey) in **Settings**.
+- Screenshots of the settings page Revoke opened, not your other tabs, are sent
+  to Google. They show what that page shows, such as the names of your
+  connected apps and your account name.
+- The AI can click and scroll within that platform's own site. It cannot type,
+  it is never given a password, and it is never used to remove access.
+- Your key is stored in your browser and sent only to Google.
 
-```bash
-npm run dev          # Vite watch build
-npm run build        # dev build in dist/ (stamped version for worker reload)
-npm run build:release  # store build (stable version, minified)
-npm run package      # build:release + releases/revoke-<version>.zip
-npm run capture:store  # store-assets/*.png (1280×800) for Web Store listing
-npm run typecheck    # tsc for src/, then for tests/ and e2e/
-npm test             # unit tests (vitest)
-npm run e2e          # deterministic Playwright suite
-npm run e2e:mock     # only the mock-platform suite (e2e/mock)
-npm run e2e:headed   # deterministic suite with a visible browser
-npm run e2e:ui       # Playwright UI
-npm run e2e:fast     # skip rebuild; use with npm run dev
-npm run e2e:report   # open the last Playwright HTML report
-npm run e2e:reset    # clear stale extension cache in a persistent profile
-npm run e2e:repair   # fix stuck profile locks / zombie Chrome for Testing
-npm run e2e:profile  # headed browser for manual platform login (.pw-profile)
-```
+## What Chrome asks you to allow
 
-The Vite build emits:
+When you install Revoke, Chrome lists what it is allowed to do. Here is what
+each item is for.
 
-- `dist/background.js` from `src/background.ts`
-- `dist/sidepanel.html` and side panel assets from `src/sidepanel.html`
-- `dist/manifest.json` and icons copied from `public/`
+| Chrome permission | Why Revoke needs it |
+| --- | --- |
+| Access to the supported sites | To open the connected-apps settings pages of Google, GitHub, LinkedIn, Facebook, Microsoft, X and Discord, read the list, and click remove. Revoke does not ask for access to all websites. |
+| Debugger | Some pages ignore ordinary automated clicks, so Revoke uses Chrome's debugging feature to click the way a person would (Facebook removal, Google permission details). It also takes the screenshots for the optional AI help. It is used only on the settings tabs Revoke opens itself and is detached when the work is done, which is why Chrome shows a "started debugging" bar while it runs. |
+| Manage extensions | To list your installed extensions and uninstall the ones you choose. |
+| Tabs and scripting | To open the settings pages in background tabs and read them. |
+| Storage | To keep your app list, notes and settings in your browser. |
+| Side panel | To show Revoke beside the page you are on. |
 
-The dev build (`npm run build`) stamps a fourth version segment into
-`dist/manifest.json` so Chrome reloads the MV3 service worker during development.
-Store releases use `npm run package` (stable semver, minified). The e2e suite
-builds and tests the release build, so the committed `dist/` is what is tested.
+The one address outside those platforms is Google's Gemini service, which is
+contacted only if you turn on the optional AI help.
 
-`dist/` is committed and must equal the release build of the source. `npm run
-build` and `npm run dev` overwrite it with a dev build, so run `npm run
-build:release` before committing; CI fails if `dist/` differs from a fresh
-release build.
+## Problems and security reports
 
-## Publishing to the Chrome Web Store
+- Something not working? Use **Settings → Report a bug**, or open an issue
+  here. The bug report removes keys, email addresses, tokens and app names
+  before you send it.
+- Found a security problem? Please report it privately, as described in the
+  [security policy](SECURITY.md).
 
-```bash
-npm run package
-```
+## For developers
 
-Produces `releases/revoke-<version>.zip` for upload in the
-[Developer Dashboard](https://chrome.google.com/webstore/devconsole). See
-[Publishing](docs/PUBLISHING.md) and [Privacy policy](docs/PRIVACY.md).
-
-## Documentation
-
-- [Architecture](docs/ARCHITECTURE.md) — components, sync/enrich/revoke pipelines,
-  storage, platform capabilities, CDP usage, and design decisions.
-- [Publishing](docs/PUBLISHING.md) — store checklist and permission justifications.
-- [Privacy policy](docs/PRIVACY.md) — required for the store listing.
-- [Platform roadmap](docs/PLATFORM_ROADMAP.md) — prioritized existing-platform
-  work and new OAuth providers to add.
-- [Security policy](SECURITY.md) — how to report a vulnerability.
-- [Contributing](CONTRIBUTING.md) — setup, the checks to run, and the rules for revoke code.
-
-## Project structure
-
-```text
-.github/workflows/ci.yml Typecheck, unit tests, release build, dist/ check, e2e
-docs/
-  ARCHITECTURE.md        System design and data flows
-  PUBLISHING.md          Chrome Web Store checklist
-  PRIVACY.md             Privacy policy (listing URL)
-  PLATFORM_ROADMAP.md    Platform coverage and planned work
-privacy-site/
-  index.html             Static HTML copy of docs/PRIVACY.md for hosting
-scripts/
-  package-release.mjs    Zip dist/ for store upload
-  make-store-icon.mjs    Store listing icon (uses macOS `sips`)
-  make-promo-tiles.mjs   Store promo tiles (uses macOS `sips`)
-store-assets/            Store screenshots, promo tiles and captions
-dist/                    Committed release build (load unpacked from here)
-releases/                Store zips from npm run package (gitignored)
-src/
-  background.ts          Service worker: sync, enrichment, revoke, storage
-  sidepanel.html         Extension side panel HTML shell
-  sidepanel.tsx          React entry point
-  sidepanel.css          Design tokens, bundled fonts and shared styles
-  components/
-    App.tsx              Side panel shell: app list, filters, sync and revoke runs
-    Detail.tsx           One app: permissions, risk level, note, revoke
-    SyncScreen.tsx       Sync progress, per platform
-    RevokeFlow.tsx       Confirmation sheet and revoke progress
-    ActivityView.tsx     Day-by-day log of syncs, revokes and changes
-    SettingsView.tsx     Google accounts, AI fallback, help, data
-    DebugView.tsx        Live step log and sync run summaries
-    BugReportModal.tsx   Bug report flow with privacy sanitization
-    shared.tsx           Platform icons, labels and helpers shared by the screens
-  page/                  Functions injected into platform pages (one per platform):
-                         list extraction and the revoke steps
-  lib/
-    ai-navigator.ts      Gemini navigation and screenshot extraction loops
-    nav-allow.ts         Hosts the AI navigator may navigate to
-    bug-report.ts        Debug export + privacy redaction
-    merge.ts             Stable ids and sync merge rules (pure)
-    store.ts             Serialized chrome.storage read-modify-write
-    risk.ts              Scope normalization and risk inference
-    activity.ts          Grouping and wording for the activity log
-    types.ts             Shared TypeScript types
-tests/unit/              vitest unit tests for src/lib
-public/
-  manifest.json          MV3 manifest (version + host permissions)
-  licenses/              Licence texts for the bundled fonts
-  icons/                 Extension icons
-e2e/
-  fixtures.ts            Real Chromium extension harness + profile cache reset
-  global-setup.ts        Builds the release build before the suite
-  fixtures/dummy-extension/  Throwaway extension for the chrome.management test
-  oracles.ts             Independent DOM scrapers for validation
-  smoke.spec.ts          Side panel smoke test
-  chrome-sync.spec.ts    Offline chrome.management sync test
-  settings.spec.ts       Settings persistence test
-  reset-data.spec.ts     Clear-all-data test
-  mock/                  Full sync/revoke flows against a local fake of every
-                         platform's settings pages (no network, no accounts)
-  live.spec.ts           Opt-in real platform sync
-  validate.spec.ts       Opt-in source-of-truth comparison
-  revoke.spec.ts         Opt-in destructive revoke validation
-  open-profile.mjs       Headed browser for manual login
-  repair-profile.mjs     Release stuck profile locks before e2e:profile
-  reset-cache.mjs        Surgical extension cache clear (keeps cookies)
-  capture-store.mjs      Store screenshots from seeded demo data
-  capture.mjs, show-apps.mjs, _*probe.mjs, _discordverify.mjs
-                         Manual helpers for inspecting a live profile or a
-                         platform's page while developing an extractor
-```
-
-## End-to-end testing
-
-The default suite launches real Chromium with the unpacked extension and a
-throwaway fixture extension. It drives the actual side panel UI, background
-service worker, `chrome.storage`, and `chrome.management` APIs. It does not need
-network access or a Gemini API key.
-
-```bash
-npx playwright install chromium   # once: the browser Playwright drives
-npm run e2e
-```
-
-Default deterministic tests:
-
-- `smoke.spec.ts` — side panel loads and tabs switch.
-- `chrome-sync.spec.ts` — **Sync** discovers the bundled fixture extension
-  via `chrome.management`.
-- `settings.spec.ts` — saving the Gemini key and model persists to
-  `chrome.storage.local`.
-- `reset-data.spec.ts` — **Clear all data** wipes findings but keeps settings.
-- `mock/*.spec.ts` — the real extension is pointed at a local HTTPS server that
-  stands in for all seven platforms (`e2e/mock/platforms.ts`), so complete sync,
-  enrichment and revoke flows run for real with no network and no account:
-  exact-name revokes on look-alike app names, signed-out and unreadable pages,
-  re-sync keeping notes and enrichment, multiple Google accounts, the three
-  GitHub lists, and the revoke confirmation dialog. Needs `openssl` on the PATH
-  (for a throwaway self-signed certificate) and takes several minutes.
-
-Unit tests for the pure logic (`src/lib`) run with `npm test`.
-
-### Live platform testing
-
-Live tests are opt-in and use a persistent browser profile so you can log in by
-hand once, then reuse that session:
-
-```bash
-# 1) Open a headed browser and sign in manually (Chrome for Testing, not daily Chrome).
-npm run e2e:repair   # if you see "Something went wrong when opening your profile"
-REVOKE_LIVE_PLATFORM=discord npm run e2e:profile
-
-# 2) Clear stale extension service-worker cache after rebuilding (optional).
-REVOKE_PROFILE=.pw-profile npm run e2e:reset
-
-# 3) Reuse the saved profile for live sync.
-REVOKE_PROFILE=.pw-profile GEMINI_API_KEY=AIza... \
-  REVOKE_LIVE_PLATFORM=google npm run e2e:live
-```
-
-Additional opt-in checks:
-
-```bash
-# Compare extension findings with an independent DOM oracle.
-REVOKE_PROFILE=.pw-profile GEMINI_API_KEY=AIza... \
-  REVOKE_LIVE_PLATFORM=google npm run e2e:validate
-
-# Destructive: revoke exactly one named app and verify it disappeared.
-REVOKE_PROFILE=.pw-profile GEMINI_API_KEY=AIza... \
-  REVOKE_LIVE_PLATFORM=google REVOKE_TARGET_APP="Some Throwaway App" \
-  npm run e2e:revoke
-```
-
-Notes:
-
-- Tests use Chrome for Testing (`channel: chromium`) because recent Chrome
-  stable builds no longer honor `--load-extension` in this setup.
-- `REVOKE_PROFILE` contains real login cookies and is gitignored. Treat it as
-  secret material.
-- `npm run e2e:live`, `npm run e2e:validate`, and `npm run e2e:revoke` set
-  `REVOKE_LIVE=1`; default test runs skip those specs.
-- Playwright fixtures call `resetExtensionCache` when `REVOKE_PROFILE` is set
-  so rebuilt extension code loads without wiping login cookies.
-- `e2e:profile` runs `e2e:repair` first to avoid profile lock errors from
-  force-killed test browsers.
-
-## Permissions
-
-Declared in `public/manifest.json`:
-
-- `debugger` — capture tab screenshots for Gemini; CDP real clicks for Facebook
-  revoke and Google **See details** enrichment.
-- `management` — list and uninstall Chrome extensions.
-- `scripting` — inject deterministic extractors and automation into settings
-  pages.
-- `sidePanel` — render the dashboard in the Chrome side panel.
-- `storage` — persist apps, settings, audit logs, debug logs, and enrichment
-  progress locally.
-- `tabs` — open and manage background settings tabs.
-- **Host permissions** — scoped to supported platform domains (Google, GitHub,
-  LinkedIn, Facebook, Microsoft login/consent URLs, X, Discord) and
-  `generativelanguage.googleapis.com` for optional Gemini API calls. No
-  `<all_urls>`.
-
-See [Publishing](docs/PUBLISHING.md) for Chrome Web Store justification text.
-
-## Requirements
-
-- Node.js 22.12 or newer (required by the test runner).
-- Chrome/Chromium with extension side panel support (Chrome for Testing for
-  Playwright e2e with `--load-extension`).
-- Optional Gemini API key for the AI sync fallback (navigation and screenshot
-  extraction) when a page cannot be read deterministically.
-
-## Version
-
-Extension version is set in `public/manifest.json` (currently **1.3.0**);
-`package.json` carries the same number. `npm run package` builds that semver
-into `releases/revoke-1.3.0.zip` for the Chrome Web Store.
+- [Development guide](docs/DEVELOPMENT.md): building from source, commands,
+  project layout and tests.
+- [Architecture](docs/ARCHITECTURE.md): how scanning, permission lookup and
+  removal work, step by step.
+- [Contributing](CONTRIBUTING.md): the checks to run and the rules for code
+  that removes access.
+- [Platform roadmap](docs/PLATFORM_ROADMAP.md): what is covered and what is
+  planned.
 
 ## License
 
