@@ -1,6 +1,6 @@
 // Self-contained Facebook Apps and Websites dispatcher. All coordinates are
 // checked against the actual hit target; hidden duplicate controls never count.
-export type FacebookOp = "list" | "state" | "moreCoords" | "listRemoveCoords" | "dialogRemoveCoords" | "detailRemoveCoords" | "notificationCoords";
+export type FacebookOp = "list" | "state" | "moreCoords" | "expand" | "listRemoveCoords" | "dialogRemoveCoords" | "detailRemoveCoords" | "notificationCoords";
 
 export function facebookPage(op: FacebookOp, name?: string, targetHref?: string): any {
   const text = (e: Element) => ((e as HTMLElement).innerText || e.textContent || '').trim();
@@ -50,6 +50,13 @@ export function facebookPage(op: FacebookOp, name?: string, targetHref?: string)
     if (!shown(el) || !hit || !(el === hit || el.contains(hit)) || el.getAttribute('aria-disabled') === 'true') return null;
     return { x, y };
   };
+  if (op === 'expand') {
+    const ms = more();
+    if (!listRoute() || ms.length !== 1 || !center(ms[0])) return false;
+    // Pagination is a read-only React button action, not a revocation.
+    // DOM activation also works when Chrome throttles a hidden tab's input.
+    ms[0].click(); return true;
+  }
   if (op === 'moreCoords') {
     const ms = more(); return listRoute() && ms.length === 1 ? center(ms[0]) : null;
   }

@@ -40,7 +40,7 @@ function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> 
 function execIn<T = any>(tabId: number, func: (...a: any[]) => any, args: any[] = []): Promise<T> {
   return chrome.scripting
     // `undefined` is not serializable as an injected argument; pages treat null the same.
-    .executeScript({ target: { tabId }, func, args: args.map(a => (a === undefined ? null : a)), world: "MAIN" } as any)
+    .executeScript({ target: { tabId }, func, args: args.map(a => (a === undefined ? null : a)), world: "MAIN", injectImmediately: true } as any)
     .then(r => r[0]?.result as T);
 }
 
@@ -1235,13 +1235,12 @@ async function linkedinDomRevoke(tabId: number, app: AppEntry): Promise<RevokeRe
 // Exhaust pagination using the actual visible button. A stalled expansion is
 // an error, never an authoritative partial list.
 async function expandFacebookList(tabId: number): Promise<void> {
-  await ensureDebuggerAttached(tabId);
   let quiet = 0;
   for (let i = 0; i < 100; i++) {
     const st = await execIn<PageState>(tabId, facebookPage, ["state"]);
     if (st?.needsLogin) return;
-    const pt = await execIn<{ x: number; y: number } | null>(tabId, facebookPage, ["moreCoords"]);
-    if (pt) { await cdpClick(tabId, pt.x, pt.y); quiet = 0; }
+    const expanded = await execIn<boolean>(tabId, facebookPage, ["expand"]);
+    if (expanded) quiet = 0;
     else if (st?.ready && ++quiet >= 3) return;
     await sleep(400);
   }
