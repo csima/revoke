@@ -29,10 +29,17 @@ const DEMO_APPS = [
   { id: "google_oldgame", platform: "google", name: "Old Mobile Game", externalId: "oldgame", iconUrl: null, description: null, status: "active", scopes: ["Basic profile"], riskLevel: "low", accountEmail: "you@gmail.com", authorizedDate: "2019-06-01", lastUsed: null, notes: "Legacy — revoke?", tags: [], riskOverride: false, revokeUrl: "https://myaccount.google.com/connections", firstSeen: "2025-01-01T00:00:00.000Z", enrichedAt: "2025-06-01T00:00:00.000Z" },
 ];
 
+const ago = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
 const DEMO_AUDIT = [
-  { id: 1, platform: "google", action: "sync", appName: "All Google apps", detail: "Synced 42 apps", timestamp: new Date(Date.now() - 3600000).toISOString() },
-  { id: 2, platform: "github", action: "revoke", appName: "Workflow Connector", detail: "Revoked via GitHub settings", timestamp: new Date(Date.now() - 86400000).toISOString() },
-  { id: 3, platform: "chrome", action: "revoke", appName: "Shady Extension", detail: "Uninstalled", timestamp: new Date(Date.now() - 172800000).toISOString() },
+  { id: 9, platform: "discord", action: "sync", appName: "Sync", detail: "Synced 1 apps from discord (total stored: 11)", timestamp: ago(2) },
+  { id: 8, platform: "google", action: "sync", appName: "Sync", detail: "Synced 3 apps from google (you@gmail.com) (total stored: 10)", timestamp: ago(3) },
+  { id: 7, platform: "github", action: "sync", appName: "Sync", detail: "Synced 2 apps from github (total stored: 7)", timestamp: ago(4) },
+  { id: 6, platform: "x", action: "risk", appName: "Post Scheduler", detail: "Marked as high risk", timestamp: ago(50) },
+  { id: 5, platform: "github", action: "revoke", appName: "Workflow Connector", detail: "Revoked on GitHub (verified gone)", timestamp: ago(26 * 60) },
+  { id: 4, platform: "chrome", action: "revoke", appName: "Coupon Finder", detail: 'Uninstalled "Coupon Finder"', timestamp: ago(27 * 60) },
+  { id: 3, platform: "linkedin", action: "sync", appName: "Sync", detail: "Synced 1 apps from linkedin (total stored: 9)", timestamp: ago(28 * 60) },
+  { id: 2, platform: "facebook", action: "revoke", appName: "Quiz Party", detail: "Removed on Facebook (verified gone)", timestamp: ago(4 * 24 * 60) },
+  { id: 1, platform: "google", action: "sync", appName: "Sync", detail: "Synced 4 apps from google (you@gmail.com) (total stored: 4)", timestamp: ago(4 * 24 * 60 + 5) },
 ];
 
 const STORE_FRAME_CSS = `
@@ -68,30 +75,31 @@ async function seedDemo(page) {
   }, { apps: DEMO_APPS, audit: DEMO_AUDIT });
 }
 
+// The store frame is a style tag, so a reload drops it: put it back before every shot.
+async function setFrame(page, on) {
+  await page.evaluate(({ css, on }) => {
+    let s = document.getElementById("store-frame-style");
+    if (!s) {
+      s = document.createElement("style");
+      s.id = "store-frame-style";
+      s.textContent = css;
+      document.head.appendChild(s);
+    }
+    s.disabled = !on;
+  }, { css: STORE_FRAME_CSS, on });
+}
+
 async function shot(page, name, store = true) {
   await page.waitForTimeout(400);
   if (store) {
+    await setFrame(page, true);
     await page.screenshot({ path: resolve(outDir, `${name}.png`) });
   }
+  await setFrame(page, false);
   await page.setViewportSize({ width: 420, height: 760 });
-  await page.evaluate(() => {
-    document.body.style.background = "#fff";
-    document.body.style.padding = "0";
-    document.body.style.display = "block";
-    const root = document.getElementById("root");
-    if (root) {
-      root.style.width = "100%";
-      root.style.height = "100%";
-      root.style.borderRadius = "0";
-      root.style.boxShadow = "none";
-    }
-  });
   await page.screenshot({ path: resolve(panelDir, `${name}.png`) });
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.evaluate(() => {
-    const s = document.getElementById("store-frame-style");
-    if (s) s.disabled = false;
-  });
+  await setFrame(page, true);
 }
 
 const context = await chromium.launchPersistentContext(mkdtempSync(resolve(tmpdir(), "revoke-store-")), {
@@ -114,7 +122,6 @@ await page.setViewportSize({ width: 1280, height: 800 });
 await page.goto(`chrome-extension://${id}/sidepanel.html`);
 await page.getByTestId("app-root").waitFor();
 
-await page.addStyleTag({ content: STORE_FRAME_CSS, id: "store-frame-style" });
 await seedDemo(page);
 await page.reload();
 await page.getByTestId("app-root").waitFor();
@@ -126,17 +133,22 @@ await shot(page, "01-dashboard-unified");
 captured.push("01-dashboard-unified — All platforms in one side panel");
 
 await page.locator('[data-testid="stat-high-risk"]').waitFor();
-await page.locator("select").first().selectOption("high");
+await page.getByTestId("risk-filter-high").click();
 await page.waitForTimeout(300);
 await shot(page, "02-high-risk-filter");
 captured.push("02-high-risk-filter — Focus on risky connections");
 
-await page.locator("select").first().selectOption("all");
+await page.getByTestId("risk-filter-high").click();
 await page.getByTestId("app-row").filter({ hasText: "Inbox Tracker" }).click();
-await page.getByTestId("detail-close").waitFor({ timeout: 5000 });
-await page.getByText("Revoke Access").waitFor({ timeout: 5000 });
+await page.getByTestId("detail-revoke").waitFor({ timeout: 5000 });
 await shot(page, "03-app-detail-permissions");
 captured.push("03-app-detail-permissions — Scopes and revoke in one place");
+
+await page.getByTestId("detail-revoke").click();
+await page.getByTestId("revoke-confirm-ok").and(page.locator('[data-armed="true"]')).waitFor({ timeout: 5000 });
+await shot(page, "09-confirm-before-revoke");
+captured.push("09-confirm-before-revoke — Nothing is removed until you confirm");
+await page.getByTestId("revoke-confirm-cancel").click();
 await page.getByTestId("detail-close").click();
 
 await page.getByTestId("tab-settings").click();
@@ -147,7 +159,7 @@ captured.push("04-settings-optional-ai — Works without AI; Gemini optional");
 await page.getByTestId("tab-audit").click();
 await page.waitForTimeout(300);
 await shot(page, "05-audit-log");
-captured.push("05-audit-log — History of syncs and revokes");
+captured.push("05-audit-log — Activity: every sync, revoke and change");
 
 await page.getByTestId("tab-apps").click();
 try {
@@ -166,11 +178,11 @@ await page.reload();
 await seedDemo(page);
 await page.getByTestId("app-root").waitFor();
 await page.getByTestId("app-row").first().waitFor();
-await page.getByText(/Collecting permissions/i).waitFor({ timeout: 10000 });
+await page.getByTestId("enrich-progress").waitFor({ timeout: 10000 });
 await shot(page, "07-enrichment-progress");
 captured.push("07-enrichment-progress — Background permission enrichment");
 
-await page.locator("button").filter({ hasText: "Google" }).first().click();
+await page.getByTestId("platform-filter").selectOption("google");
 await page.waitForTimeout(300);
 await shot(page, "08-platform-filter-google");
 captured.push("08-platform-filter-google — Sync or audit one provider");
