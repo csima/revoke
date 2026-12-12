@@ -437,7 +437,7 @@ flowchart LR
   `pageTotal` sanity check.
 
 Revoke validation (`revoke.spec.ts`) picks one disposable app via
-`PERMGUARD_REVOKE_APP`, revokes through the extension, re-reads oracle.
+`REVOKE_TARGET_APP`, revokes through the extension, re-reads oracle.
 
 ### Hermetic full-pipeline tests (`e2e/mock/`)
 

@@ -1,7 +1,7 @@
 // Open the side panel against an EXISTING persistent profile (no sync) and dump
 // whatever apps are already stored, plus a screenshot. Used to inspect the
 // results of a prior live sync without spending another Gemini run.
-//   PERMGUARD_PROFILE=.pw-profile node e2e/show-apps.mjs
+//   REVOKE_PROFILE=.pw-profile node e2e/show-apps.mjs
 import { chromium } from "@playwright/test";
 import { resolve, dirname } from "path";
 import { fileURLToPath } from "url";
@@ -11,13 +11,13 @@ import { resetExtensionCache } from "./reset-cache.mjs";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ext = resolve(__dirname, "..", "dist");
 const dummy = resolve(__dirname, "fixtures", "dummy-extension");
-const profile = resolve(process.env.PERMGUARD_PROFILE || ".pw-profile");
+const profile = resolve(process.env.REVOKE_PROFILE || ".pw-profile");
 resetExtensionCache(profile);
 const shots = resolve(__dirname, ".shots");
 mkdirSync(shots, { recursive: true });
 
 const context = await chromium.launchPersistentContext(profile, {
-  channel: process.env.PERMGUARD_CHANNEL || "chromium",
+  channel: process.env.REVOKE_CHANNEL || "chromium",
   headless: !process.env.HEADED,
   args: [
     `--disable-extensions-except=${ext},${dummy}`,

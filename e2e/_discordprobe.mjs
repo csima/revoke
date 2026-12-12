@@ -4,7 +4,7 @@ import { fileURLToPath } from "url";
 import { resetExtensionCache } from "./reset-cache.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const profile = resolve(process.env.PERMGUARD_PROFILE || ".pw-profile");
+const profile = resolve(process.env.REVOKE_PROFILE || ".pw-profile");
 resetExtensionCache(profile);
 
 const URLS = [

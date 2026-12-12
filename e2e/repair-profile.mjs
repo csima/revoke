@@ -1,14 +1,14 @@
 // Release a stuck Playwright persistent profile so Chrome stops showing
 // "Something went wrong when opening your profile".
 //
-//   PERMGUARD_PROFILE=.pw-profile node e2e/repair-profile.mjs
+//   REVOKE_PROFILE=.pw-profile node e2e/repair-profile.mjs
 //
 // Safe to run before e2e:profile or when a prior browser was force-killed.
 import { execSync } from "child_process";
 import { existsSync, rmSync, unlinkSync, readFileSync, writeFileSync } from "fs";
 import { resolve } from "path";
 
-const profile = resolve(process.env.PERMGUARD_PROFILE || ".pw-profile");
+const profile = resolve(process.env.REVOKE_PROFILE || ".pw-profile");
 
 function removeIfExists(p) {
   try {
@@ -103,4 +103,4 @@ if (clearProfileErrorFlag(profile)) {
   console.log("Cleared profile crash flag in Preferences.");
 }
 
-console.log("\nDone. You can run:  PERMGUARD_LIVE_PLATFORM=discord npm run e2e:profile");
+console.log("\nDone. You can run:  REVOKE_LIVE_PLATFORM=discord npm run e2e:profile");

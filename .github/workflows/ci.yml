@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master, main]
+    branches: [main]
   pull_request:
 
 permissions:
@@ -44,7 +44,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       # Deterministic suite: the release build of the extension in Chromium,
       # with every platform served by the local mock (no network, no
-      # accounts). The live specs skip themselves unless PERMGUARD_LIVE is set.
+      # accounts). The live specs skip themselves unless REVOKE_LIVE is set.
       # Each worker gets its own browser and its own mock server; one worker
       # alone takes about 45 minutes.
       - run: npx playwright test --trace off --workers=2
