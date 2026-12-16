@@ -426,7 +426,7 @@ async function tryDataFirst(
   try {
     // Facebook may require dozens of explicit pagination clicks. Its bounded
     // expansion still rejects incomplete/stalled lists instead of saving them.
-    raw = await openTabAndRun<PageListResult>(url, def.page, ["list"], def.settleMs, platform === "facebook" ? 180000 : 90000);
+    raw = await openTabAndRun<PageListResult>(url, def.page, ["list"], def.settleMs, platform === "facebook" ? 600000 : 90000);
   } catch (e: any) {
     dbg.fallbackReason = `data-first tab error: ${e?.message || String(e)}`;
     return null;
@@ -1267,13 +1267,18 @@ async function expandFacebookList(tabId: number): Promise<void> {
   // This happens once; never bring it back after the user switches away.
   await dbgSend(tabId, "Page.bringToFront");
   type Pagination = { needsLogin: boolean; hydrated: boolean; loading: boolean; visible: boolean; moreCount: number;
-    loadedRows: number; ready: boolean; point: { x: number; y: number } | null };
+    loadedRows: number; parsedRows: number; ready: boolean; point: { x: number; y: number } | null };
   let quiet = 0, actions = 0, loaded = -1, stableRows = 0, scrolled = false;
-  let attempts = 0, clickedAt = 0, stablePoint = 0;
+  let attempts = 0, clickedAt = 0, stablePoint = 0, repositions = 0, missingPoint = 0;
+  let progressedAt = Date.now();
+  let lastState: Pagination | undefined;
   let previousPoint: Pagination["point"] = null;
-  const deadline = Date.now() + 170000;
+  // Large accounts can need hundreds of small pages. Bound both total work
+  // and time without growth; a stalled loader must not consume ten minutes.
+  const deadline = Date.now() + 580000;
   while (Date.now() < deadline && actions < 200) {
     const st = await execIn<Pagination>(tabId, facebookPage, ["pagination"]);
+    lastState = st;
     if (st?.needsLogin) return;
     const tab = await chrome.tabs.get(tabId);
     if (!st) throw new Error("Facebook pagination could not be read; no partial list accepted");
@@ -1286,21 +1291,31 @@ async function expandFacebookList(tabId: number): Promise<void> {
     }
     if (st.loadedRows < loaded) throw new Error("Facebook list changed during pagination; no partial list accepted");
     if (st.loadedRows !== loaded) {
-      loaded = st.loadedRows; stableRows = 0; scrolled = false; attempts = 0; stablePoint = 0; previousPoint = null;
+      loaded = st.loadedRows; progressedAt = Date.now();
+      stableRows = 0; scrolled = false; attempts = 0; stablePoint = 0; previousPoint = null;
+      repositions = 0; missingPoint = 0;
     }
+    if (Date.now() - progressedAt > 45000) break;
     if (!st.hydrated || st.loading) {
       quiet = 0; stableRows = 0; stablePoint = 0; previousPoint = null;
     } else if (st.moreCount > 1) {
       throw new Error("Facebook has ambiguous See more controls; no partial list accepted");
     } else if (st.moreCount === 1) {
       quiet = 0;
-      // Hydration and row count settle before scrolling once. Geometry polls
-      // below never scroll, so a pending click is not displaced by observation.
+      // Hydration and row count settle before scrolling. A loader may appear
+      // between observations, so only a successful fresh scroll counts.
+      // Reposition at most three times per row count if layout moves away;
+      // geometry observations themselves never scroll.
       if (++stableRows >= 3 && !scrolled) {
-        await execIn(tabId, facebookPage, ["scrollMore"]);
-        scrolled = true; previousPoint = null; stablePoint = 0;
+        if (repositions >= 3) throw new Error(`Facebook See more remained offscreen or occluded after ${loaded} rows; no partial list accepted`);
+        const after = await execIn<Pagination>(tabId, facebookPage, ["scrollMore"]);
+        repositions++;
+        scrolled = !!after?.hydrated && !after.loading && after.moreCount === 1 && after.loadedRows === loaded && !!after.point;
+        stableRows = 0; previousPoint = null; stablePoint = 0; missingPoint = 0;
       } else if (scrolled) {
         const pt = st.point;
+        missingPoint = pt ? 0 : missingPoint + 1;
+        if (missingPoint >= 3) { scrolled = false; stableRows = 0; }
         stablePoint = pt && previousPoint && Math.abs(pt.x - previousPoint.x) < 1 && Math.abs(pt.y - previousPoint.y) < 1 ? stablePoint + 1 : 0;
         previousPoint = pt;
         const backoff = [0, 2000, 4000, 8000][attempts];
@@ -1323,7 +1338,7 @@ async function expandFacebookList(tabId: number): Promise<void> {
     }
     await sleep(400);
   }
-  throw new Error(`Facebook pagination did not complete after ${actions} page actions; no partial list accepted`);
+  throw new Error(`Facebook pagination did not complete after ${actions} page actions (${loaded} loaded, ${lastState?.parsedRows ?? "unknown"} parsed; hydrated=${lastState?.hydrated}, loading=${lastState?.loading}, more=${lastState?.moreCount}, hitTarget=${!!lastState?.point}); no partial list accepted`);
 }
 
 // Facebook's React UI ignores synthetic clicks, so we deliver real mouse input

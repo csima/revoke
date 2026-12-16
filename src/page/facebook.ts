@@ -59,7 +59,7 @@ export function facebookPage(op: FacebookOp, name?: string, targetHref?: string)
       !/something went wrong|could not load|unable to load/i.test(document.body.innerText) && rows().length === rawRowCount();
     const button = hydrated && !loading && ms.length === 1 ? ms[0] : null;
     if (op === 'scrollMore' && button) button.scrollIntoView({ block: 'center', behavior: 'instant' });
-    return { needsLogin: isLogin(), hydrated, loading, visible: document.visibilityState === 'visible', moreCount: ms.length, loadedRows: rawRowCount(), ready: ready(),
+    return { needsLogin: isLogin(), hydrated, loading, visible: document.visibilityState === 'visible', moreCount: ms.length, loadedRows: rawRowCount(), parsedRows: rows().length, ready: ready(),
       point: button ? center(button, false) : null };
   }
   if (op === 'moreCoords') {
