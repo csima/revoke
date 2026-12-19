@@ -88,6 +88,9 @@ export interface MockState {
   /** Revoke attempts a `noop` platform ignored. */
   ignored: Array<{ platform: string; id: string }>;
   google: Record<number, { email: string; apps: MockApp[] }>;
+  /** How Google's list rows are marked up: the name alone, the name with a
+   *  description under it, or icon-only rows whose names never arrive. */
+  googleRows: "plain" | "described" | "unnamed";
   github: { oauth: MockApp[]; authorizations: MockApp[]; installations: MockApp[] };
   linkedin: MockApp[];
   facebook: MockApp[];
@@ -120,6 +123,7 @@ export function defaultState(): MockState {
     noop: new Set(),
     blankAfterRevoke: new Set(),
     ignored: [],
+    googleRows: "plain",
     google: {
       0: {
         email: "first@example.test",
@@ -213,8 +217,11 @@ function googleList(state: MockState, index: number): string {
   const acct = state.google[index];
   if (!acct) return googleLogin();
   if (state.blank.has("google")) return blankPage(state, "Google Account", "Third-party apps & services");
+  const described = `<div>Has some account access, including Google Calendar, Gmail and Google Drive</div>`;
   const rows = acct.apps.map(a =>
-    `<li><a href="connections/link?id=${a.id}"><img src="${ICON}" alt=""><div>${esc(a.name)}</div></a></li>`).join("");
+    state.googleRows === "unnamed"
+      ? `<li><a href="connections/link?id=${a.id}"><svg width="24" height="24"></svg></a></li>`
+      : `<li><a href="connections/link?id=${a.id}"><img src="${ICON}" alt=""><div>${esc(a.name)}</div>${state.googleRows === "described" ? described : ""}</a></li>`).join("");
   return html("Third-party apps & services",
     `<header>Google Account</header><h1>Third-party apps &amp; services</h1>
      <p>Keep track of your connections</p><ul>${listRows(state, "google", rows, "ul")}</ul>`);

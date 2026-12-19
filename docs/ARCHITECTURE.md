@@ -207,6 +207,12 @@ used (it cannot authenticate).
 **Incomplete list:** If app count is far below `pageTotal` (Google), returns
 `null` to trigger AI fallback.
 
+**Unreadable list (Google):** If no app is read but the page shows rows, links
+to connections, or has not finished rendering, the extractor returns
+`unreadable: true` and `tryDataFirst` returns `null` — the sync fails (or falls
+back to AI) instead of reporting "0 apps". The result carries a `shape` (page
+title, counts and tag names, none of the page's text), shown in the debug log.
+
 **Multiple Google accounts:** `syncPlatform("google")` runs `syncOne` once per
 account in `settings.accounts.google`, each against its `/u/N/` URL and merged
 under its own account key. When every account synced cleanly, apps stored under
