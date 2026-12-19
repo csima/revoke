@@ -182,7 +182,12 @@ REVOKE_LIVE_PLATFORM=discord npm run e2e:profile
 # 2) Clear stale extension service-worker cache after rebuilding (optional).
 REVOKE_PROFILE=.pw-profile npm run e2e:reset
 
-# 3) Reuse the saved profile for live sync.
+# 3) Reuse the saved profile for live sync. Without a Gemini key this runs the
+#    page reader only (no AI fallback), as Revoke does out of the box; what the
+#    reader saw is written to e2e/.shots/live-<platform>-debug.json.
+REVOKE_PROFILE=.pw-profile REVOKE_LIVE_PLATFORM=google npm run e2e:live
+
+#    Add a key to allow the AI fallback as well.
 REVOKE_PROFILE=.pw-profile GEMINI_API_KEY=AIza... \
   REVOKE_LIVE_PLATFORM=google npm run e2e:live
 ```

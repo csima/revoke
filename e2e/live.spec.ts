@@ -3,17 +3,19 @@ import { mkdirSync, writeFileSync } from "fs";
 import { resolve } from "path";
 
 // ── Opt-in live end-to-end against a REAL platform ────────────────────────────
-// This exercises the full feature: AI navigation (Gemini vision) + scraping on a
-// real logged-in account. It is skipped unless you provide a Gemini key, and it
-// only passes if the target platform is already authenticated in the profile.
+// This exercises a sync on a real logged-in account, and only passes if the
+// target platform is already authenticated in the profile. Without a Gemini key
+// it runs the way Revoke does out of the box: the page reader only, no AI
+// fallback, so a reader that cannot read the real page fails here. With
+// GEMINI_API_KEY set, the AI fallback (Gemini vision) is enabled too.
 //
 // Iterate live like this:
 //   1) Create a profile and log in once (headed), reused across runs:
 //        REVOKE_PROFILE=.pw-profile HEADED=1 npm run e2e:profile
 //      (log into Google/GitHub/etc in the opened window, then close it)
 //   2) Run the live test against that profile:
-//        REVOKE_PROFILE=.pw-profile GEMINI_API_KEY=AIza... \
-//        REVOKE_LIVE_PLATFORM=github HEADED=1 npm run e2e:live
+//        REVOKE_PROFILE=.pw-profile REVOKE_LIVE_PLATFORM=github npm run e2e:live
+//      (add GEMINI_API_KEY=AIza... to allow the AI fallback)
 //
 // Re-run step 2 as much as you want — the login persists in the profile dir.
 
@@ -25,7 +27,6 @@ const LIVE_ENABLED = !!process.env.REVOKE_LIVE;
 
 test.describe("live platform sync", () => {
   test.skip(!LIVE_ENABLED, "Run via `npm run e2e:live` (sets REVOKE_LIVE=1) to enable");
-  test.skip(!API_KEY, "Set GEMINI_API_KEY (and ideally REVOKE_PROFILE) to run live sync tests");
 
   test(`syncs real apps from ${PLATFORM}`, async ({ sidePanel }) => {
     test.setTimeout(5 * 60_000);
@@ -33,10 +34,10 @@ test.describe("live platform sync", () => {
     await seedGeminiSettings(sidePanel, {
       apiKey: API_KEY,
       model: process.env.GEMINI_MODEL || "gemini-3.5-flash",
-      aiEnabled: true,
+      aiEnabled: !!API_KEY,
     });
 
-    // Drive the real background sync pipeline (AI nav + extract) for one platform.
+    // Drive the real background sync pipeline for one platform.
     const result = await sidePanel.evaluate(async (platform) => {
       return await chrome.runtime.sendMessage({ type: "SYNC_PLATFORM", platform });
     }, PLATFORM);
@@ -47,6 +48,16 @@ test.describe("live platform sync", () => {
       body: JSON.stringify({ result, navLog }, null, 2),
       contentType: "application/json",
     });
+
+    // What the reader saw, written before any assertion so a failed run still
+    // leaves it behind (e2e/.shots is gitignored: it can hold real app names).
+    const shots = resolve(__dirname, ".shots");
+    mkdirSync(shots, { recursive: true });
+    writeFileSync(
+      resolve(shots, `live-${PLATFORM}-debug.json`),
+      JSON.stringify({ synced: result?.synced, error: result?.error ?? null, needsLogin: !!result?.needsLogin, debug: result?.debug ?? null }, null, 2),
+    );
+    console.log(`[live] ${PLATFORM}: ${API_KEY ? "AI fallback on" : "page reader only"} -> e2e/.shots/live-${PLATFORM}-debug.json`);
 
     if (result?.needsLogin) {
       throw new Error(
@@ -61,8 +72,6 @@ test.describe("live platform sync", () => {
     const { apps } = await getStorage<{ apps: any[] }>(sidePanel, "apps");
     const platformApps = (apps || []).filter((a: any) => a.platform === PLATFORM);
 
-    const shots = resolve(__dirname, ".shots");
-    mkdirSync(shots, { recursive: true });
     writeFileSync(
       resolve(shots, `live-${PLATFORM}-result.json`),
       JSON.stringify(
