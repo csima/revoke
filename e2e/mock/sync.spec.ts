@@ -1,5 +1,5 @@
 import { test, expect, send, storedApps, fresh, byName } from "./fixtures";
-import type { SyncResult } from "../../src/lib/types";
+import type { RevokeResult, SyncResult } from "../../src/lib/types";
 
 test.describe.configure({ timeout: 120_000 });
 
@@ -173,6 +173,32 @@ test.describe("login walls and unreadable pages", () => {
     const first = await send<SyncResult>(sidePanel, { type: "SYNC_PLATFORM", platform: "linkedin" });
     expect(first.synced).toBe(0);
     expect(first.error).toBeFalsy();
+  });
+});
+
+// The mock's "linkedapps" page mirrors Google's real Linked apps page, where
+// no app sits in a <li> and the only icon-bearing <li> is the "View by" bar.
+test.describe("google: the Linked apps page", () => {
+  test("lists every app link, and nothing from the 'View by' bar or the Google service row", async ({ sidePanel, mock }) => {
+    await fresh(sidePanel);
+    mock.googleMarkup = "linkedapps";
+    const res = await send<SyncResult>(sidePanel, { type: "SYNC_PLATFORM", platform: "google" });
+    expect(res.error).toBeFalsy();
+    expect(res.synced).toBe(2);
+    const apps = (await storedApps(sidePanel)).filter(a => a.platform === "google");
+    expect(apps.map(a => a.name).sort()).toEqual(["Slack", "Slack Importer"]);
+    for (const a of apps) expect(a.revokeUrl).toMatch(/\/linkedapps\/overview\/g[12]$/);
+  });
+
+  test("revokes the chosen app from its own page", async ({ sidePanel, mock }) => {
+    await fresh(sidePanel);
+    mock.googleMarkup = "linkedapps";
+    await send(sidePanel, { type: "SYNC_PLATFORM", platform: "google" });
+    const target = byName(await storedApps(sidePanel), "google", "Slack")[0];
+    const res = await send<RevokeResult>(sidePanel, { type: "REVOKE_APP", app: target });
+    expect(res.ok, res.error).toBe(true);
+    expect(mock.revoked.map(r => r.name)).toEqual(["Slack"]);
+    expect(mock.google[0].apps.map(a => a.name)).toEqual(["Slack Importer"]);
   });
 });
 

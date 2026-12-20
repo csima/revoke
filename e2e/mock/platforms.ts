@@ -88,6 +88,9 @@ export interface MockState {
   /** Revoke attempts a `noop` platform ignored. */
   ignored: Array<{ platform: string; id: string }>;
   google: Record<number, { email: string; apps: MockApp[] }>;
+  /** Which Google list page is served: the older <ul><li> list, or the
+   *  "Linked apps" page as captured from a real account on 2026-12-20. */
+  googleMarkup: "list" | "linkedapps";
   github: { oauth: MockApp[]; authorizations: MockApp[]; installations: MockApp[] };
   linkedin: MockApp[];
   facebook: MockApp[];
@@ -120,6 +123,7 @@ export function defaultState(): MockState {
     noop: new Set(),
     blankAfterRevoke: new Set(),
     ignored: [],
+    googleMarkup: "list",
     google: {
       0: {
         email: "first@example.test",
@@ -209,15 +213,40 @@ function googleAccount(state: MockState, path: string): { index: number; base: s
 function googleLogin(): string {
   return html("Sign in - Google Accounts", `<h1>Sign in</h1><input type="email" name="identifier">`);
 }
-function googleList(state: MockState, index: number): string {
+function googleList(state: MockState, index: number, base = ""): string {
   const acct = state.google[index];
   if (!acct) return googleLogin();
   if (state.blank.has("google")) return blankPage(state, "Google Account", "Third-party apps & services");
+  if (state.googleMarkup === "linkedapps") return googleLinkedApps(state, index, base);
   const rows = acct.apps.map(a =>
     `<li><a href="connections/link?id=${a.id}"><img src="${ICON}" alt=""><div>${esc(a.name)}</div></a></li>`).join("");
   return html("Third-party apps & services",
     `<header>Google Account</header><h1>Third-party apps &amp; services</h1>
      <p>Keep track of your connections</p><ul>${listRows(state, "google", rows, "ul")}</ul>`);
+}
+// The "Linked apps" page as a real account showed it on 2026-12-20 (structure
+// from e2e/_googleprobe.mjs): no <li> per app. Each app is a
+// <div jsname><a href="/linkedapps/overview/<id>"> holding an
+// <img role="presentation"> and the name; the page's only icon-bearing <li> is
+// the "View by" bar, with a help popup and the filter chips; and a Google
+// service row links to /linkedapps itself, with a status under its name.
+function googleLinkedApps(state: MockState, index: number, base: string): string {
+  const acct = state.google[index];
+  const rows = acct.apps.map((a, i) =>
+    `<div jsname="r${i}"><a href="${base}/linkedapps/overview/${a.id}" jsaction="click:open" data-provider-index="${i}"><span jsname="ink"></span><div><div><div><img role="presentation" src="${ICON}" data-iml="1"></div><div><div><div>${esc(a.name)}</div></div></div></div></div></a></div>`).join("");
+  const service =
+    `<div jsname="svc" jsaction="click:open" data-service-id="1"><a href="${base}/linkedapps" jsaction="click:open"><span jsname="ink"></span><div><div><div><img role="presentation" src="${ICON}" data-iml="1"></div><div><div><div>Search</div></div></div><div><div aria-label="Linked">Linked</div></div></div></div></a></div>`;
+  const chip = (label: string) => `<button jsaction="click:filter" aria-pressed="false"><span>${label}</span></button>`;
+  return html("Linked apps",
+    `<header role="banner"><a href="/?tab=kk" aria-label="Google Account"><span>Account</span></a></header>
+     <main><h1>Linked apps</h1>
+     <ul><li><div><div><div><div>View by:<span></span><span><button jsaction="click:help" aria-label="Help"><svg width="20" height="20"></svg></button>
+       <div role="dialog" jsaction="x" hidden><ul><li><b>Sign in with Google</b> lets you use your Google Account to sign in to an app.</li>
+       <li><b>Linked account</b> shares information between a Google service and an app.</li></ul>
+       <a href="https://support.google.com/accounts/answer/16670080?hl=en">Learn more about your connections to third-party apps and services</a></div></span></div>
+       <div role="toolbar">${chip(`Sign in with Google (${acct.apps.length})`)}${chip("Linked account (1)")}${chip("Access to (1)")}</div></div></div></div></li></ul>
+     <div jsaction="x"><div id="apps">${listRows(state, "google", rows, "#apps")}</div>${service}</div>
+     <a href="${base}/linkedapps/settings">Settings</a></main>`);
 }
 function googleDetail(state: MockState, index: number, base: string, id: string): string {
   const app = state.google[index]?.apps.find(a => a.id === id);
@@ -597,8 +626,11 @@ export function respond(state: MockState, rawUrl: string): Reply | null {
     const { index, base } = googleAccount(state, path);
     const rest = base ? path.slice(base.length) : path;
     if (!state.google[index]) return { status: 302, location: "https://accounts.google.com/ServiceLogin?authuser=" + index };
-    if (rest === "/connections" || rest === "/connections/") return { body: googleList(state, index) };
+    if (rest === "/connections" || rest === "/connections/") return { body: googleList(state, index, base) };
     if (rest === "/connections/link") return { body: googleDetail(state, index, base, url.searchParams.get("id") || "") };
+    if (rest === "/linkedapps" || rest === "/linkedapps/") return { body: googleList(state, index, base) };
+    const overview = rest.match(/^\/linkedapps\/overview\/([^/]+)$/);
+    if (overview) return { body: googleDetail(state, index, base, decodeURIComponent(overview[1])) };
     return { body: html("Google Account", "<h1>Google Account</h1>") };
   }
 
