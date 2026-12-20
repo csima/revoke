@@ -40,6 +40,9 @@ export interface MergeOptions {
   /** The incoming scopes are complete (Chrome's management API), so an empty
    *  list really means "no permissions" rather than "the list page didn't say". */
   scopesAuthoritative?: boolean;
+  /** Stored apps to keep even though the sync did not list them — those from
+   *  a list the sync could not read (it says nothing about them either way). */
+  keep?: (app: AppEntry) => boolean;
 }
 
 /**
@@ -110,7 +113,7 @@ export function mergeSync(
     const prev = prevById.get(app.id);
     return prev ? mergeApp(prev, app, opts) : app;
   });
-  const kept = scoped.filter(a => !incomingIds.has(a.id) && (a.status === "revoked" || suspiciouslyFew));
+  const kept = scoped.filter(a => !incomingIds.has(a.id) && (a.status === "revoked" || suspiciouslyFew || !!opts.keep?.(a)));
   return [...others, ...merged, ...kept];
 }
 

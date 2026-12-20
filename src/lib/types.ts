@@ -43,6 +43,9 @@ export interface SyncResult {
   error?: string;
   needsLogin?: boolean;
   loginUrl?: string;
+  /** The sync succeeded but something was left unread (shown beside the count). */
+  notice?: string;
+  noticeUrl?: string;
   wrongPage?: boolean;
   pageTitle?: string;
   confirmedPage?: boolean;
@@ -119,6 +122,10 @@ export interface PageApp {
 export interface PageListResult {
   ready?: boolean;
   error?: string;
+  /** Lists of these kinds could not be read; apps stored from them are kept. */
+  unreadKinds?: string[];
+  notice?: string;
+  noticeUrl?: string;
   apps: PageApp[];
   accountEmail: string | null;
   pageTotal: number | null;

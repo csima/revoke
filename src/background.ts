@@ -417,7 +417,7 @@ async function tryDataFirst(
   platform: string,
   account: AccountRef,
   dbg: DebugLog,
-): Promise<{ apps: AppEntry[]; confirmedEmpty?: boolean } | { needsLogin: true } | null> {
+): Promise<{ apps: AppEntry[]; confirmedEmpty?: boolean; unreadKinds?: string[]; notice?: string; noticeUrl?: string } | { needsLogin: true } | null> {
   const def = PLATFORMS[platform];
   if (!def) return null;
   const url = getSettingsUrl(platform, account);
@@ -468,7 +468,11 @@ async function tryDataFirst(
   }
   // An empty result is a legitimate "no connected apps", not a failure.
   const accountEmail = raw.accountEmail ?? account?.email ?? null;
-  return { apps: raw.apps.map(a => pageAppToEntry(platform, a, account, accountEmail)), confirmedEmpty };
+  if (raw.unreadKinds?.length) dbg.scraperRaw.unreadKinds = raw.unreadKinds;
+  return {
+    apps: raw.apps.map(a => pageAppToEntry(platform, a, account, accountEmail)), confirmedEmpty,
+    unreadKinds: raw.unreadKinds, notice: raw.notice, noticeUrl: raw.noticeUrl,
+  };
 }
 
 // ── Sync ──────────────────────────────────────────────────────────────────────
@@ -477,6 +481,10 @@ async function syncOne(platform: string, account?: AccountRef): Promise<SyncResu
   let incoming: AppEntry[] = [];
   let confirmedEmpty = false;
   let error: string | undefined;
+  // Lists the page could not read (GitHub: one behind "Confirm access"); what
+  // is stored from them is neither updated nor dropped by this sync.
+  let unreadKinds: string[] = [];
+  let notice: string | undefined, noticeUrl: string | undefined;
   const startedAt = Date.now();
   const acctKey = platform === "chrome" ? "" : accountKey(account);
 
@@ -505,6 +513,8 @@ async function syncOne(platform: string, account?: AccountRef): Promise<SyncResu
       if (dataFirst && "apps" in dataFirst) {
         incoming = dataFirst.apps;
         confirmedEmpty = dataFirst.confirmedEmpty === true;
+        unreadKinds = dataFirst.unreadKinds || [];
+        notice = dataFirst.notice; noticeUrl = dataFirst.noticeUrl;
         dbg.mode = "dom";
         dbg.tier = "data-first";
         dbg.buildResult = incoming.length;
@@ -669,7 +679,10 @@ async function syncOne(platform: string, account?: AccountRef): Promise<SyncResu
     await mutateApps(current => {
       const next = confirmedEmpty
         ? current.filter(a => a.platform !== platform || accountKey(a) !== acctKey || a.status === "revoked")
-        : mergeSync(current, incoming, platform, acctKey, { scopesAuthoritative: platform === "chrome" });
+        : mergeSync(current, incoming, platform, acctKey, {
+            scopesAuthoritative: platform === "chrome",
+            keep: unreadKinds.length ? a => !!a.kind && unreadKinds.includes(a.kind) : undefined,
+          });
       stored = next.filter(a => a.platform === platform && accountKey(a) === acctKey && a.status !== "revoked").length;
       return next;
     });
@@ -683,13 +696,13 @@ async function syncOne(platform: string, account?: AccountRef): Promise<SyncResu
   // stored. That is far more often a page that did not render than a user who
   // removed everything, so say so instead of reporting a clean "0 apps".
   if (incoming.length === 0 && !error && !confirmedEmpty) {
-    const live = (await getApps()).filter(a => a.platform === platform && accountKey(a) === acctKey && a.status !== "revoked").length;
+    const live = (await getApps()).filter(a => a.platform === platform && accountKey(a) === acctKey && a.status !== "revoked" && !(a.kind && unreadKinds.includes(a.kind))).length;
     if (live > 0) {
       error = `No apps were found on the ${platform} page, but ${live} from an earlier sync are stored. The page may not have loaded — try again. Nothing was changed.`;
     }
   }
 
-  return { platform, synced: incoming.length, error, confirmedPage: incoming.length > 0 || !error, debug: dbg };
+  return { platform, synced: incoming.length, error, notice: error ? undefined : notice, noticeUrl: error ? undefined : noticeUrl, confirmedPage: incoming.length > 0 || !error, debug: dbg };
 }
 
 // One platform, every configured account. This is what the UI calls.
@@ -722,6 +735,8 @@ async function syncPlatform(platform: string): Promise<SyncResult> {
     needsLogin: needsLogin ? true : undefined,
     loginUrl: needsLogin?.loginUrl,
     error: needsLogin ? undefined : failed?.error,
+    notice: results.find(r => r.notice)?.notice,
+    noticeUrl: results.find(r => r.notice)?.noticeUrl,
     confirmedPage: results.some(r => r.confirmedPage),
     debug: results[results.length - 1].debug,
   };

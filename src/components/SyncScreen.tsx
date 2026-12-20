@@ -29,6 +29,7 @@ export function SyncScreen({ rows, navStatus, stopping, onDone, onHide, onStop, 
   const found = rows.reduce((n, r) => n + (rowState(r) === "ok" ? r.synced || 0 : 0), 0);
   const needLogin = rows.filter(r => rowState(r) === "needs-login");
   const failed = rows.filter(r => ["wrong-page", "error"].includes(rowState(r)));
+  const partial = rows.filter(r => rowState(r) === "ok" && r.notice);
   const queued = rows.some(r => r.pending && r.queued);
   const pct = rows.length ? Math.round((finished / rows.length) * 100) : 0;
 
@@ -40,7 +41,9 @@ export function SyncScreen({ rows, navStatus, stopping, onDone, onHide, onStop, 
           failed.length ? `${failed.map(r => platformLabel(r.platform)).join(", ")} couldn't be read.` : "",
           "Fix those, then retry just that platform.",
         ].filter(Boolean).join(" ")
-      : "Every platform was read.";
+      : partial.length
+        ? `${partial.map(r => platformLabel(r.platform)).join(", ")} ${partial.length === 1 ? "was" : "were"} read in part — see the note below.`
+        : "Every platform was read.";
 
   return (
     <div className="screen" data-testid="sync-overlay" data-all-done={allDone ? "true" : "false"} style={{ zIndex: 200 }}>
@@ -107,6 +110,15 @@ export function SyncScreen({ rows, navStatus, stopping, onDone, onHide, onStop, 
                   <button type="button" className="btn btn-ink grow"
                     onClick={() => { void chrome.tabs.create({ url: r.loginUrl!, active: true }); }}>Sign in to {label}</button>
                   <button type="button" className="btn" data-testid={`sync-refresh-${r.platform}`} onClick={() => onRetry(r.platform)}>Retry</button>
+                </div>
+              )}
+              {state === "ok" && r.notice && (
+                <div className="stack" style={{ gap: 8 }} data-testid={`sync-notice-${r.platform}`}>
+                  <p className="small">{r.notice}</p>
+                  {r.noticeUrl && (
+                    <button type="button" className="btn"
+                      onClick={() => { void chrome.tabs.create({ url: r.noticeUrl!, active: true }); }}>Open it on {label}</button>
+                  )}
                 </div>
               )}
               {state === "wrong-page" && (

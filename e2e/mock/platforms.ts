@@ -79,6 +79,8 @@ export interface MockState {
   bounceAfterRevoke: Set<PlatformKey>;
   /** GitHub: every app's own page shows a different app (stale link / redirect). */
   githubWrongDetail: boolean;
+  /** GitHub: "Authorized GitHub Apps" answers with the "Confirm access" (sudo) page; the other lists load. */
+  githubSudo: boolean;
   /** X: clicking a row's "Revoke access" opens nothing, while a stale, hidden confirmation sheet for another app is in the page. */
   xStaleSheet: boolean;
   /** Platforms that accept the revoke click but do nothing (the app stays connected). */
@@ -119,6 +121,7 @@ export function defaultState(): MockState {
     bounce: new Set(),
     bounceAfterRevoke: new Set(),
     githubWrongDetail: false,
+    githubSudo: false,
     xStaleSheet: false,
     noop: new Set(),
     blankAfterRevoke: new Set(),
@@ -316,6 +319,19 @@ function ghGrantRow(a: MockApp, authz: boolean): string {
         ${control}
       </div></div>
     </div>`;
+}
+// GitHub's "Confirm access" page, as /settings/apps/authorizations answered on
+// 2026-12-20 for a signed-in account: status 200 at the same URL, no password
+// field for a passkey account, the settings frame replaced by div#sudo.
+function githubSudoPage(): string {
+  return html("Confirm access", `<main><div id="sudo">
+    <h1>Confirm access</h1>
+    <div id="header-passkey"><h2>Passkey</h2></div>
+    <form action="/sessions/sudo" method="post"><button type="submit" class="btn btn-primary">Use passkey</button></form>
+    <div hidden><div id="header-mobile"><h2>GitHub Mobile</h2></div>
+      <form action="/sessions/sudo" method="post"><button type="submit">Send</button></form></div>
+    <h2>Having problems?</h2>
+  </div></main>`, GH_HEAD);
 }
 function githubOauthList(state: MockState): string {
   if (state.blank.has("github")) return blankPage(state, "GitHub", "Applications", GH_HEAD);
@@ -653,7 +669,7 @@ export function respond(state: MockState, rawUrl: string): Reply | null {
     if (path === "/login" || path === "/session") return { body: githubLogin() };
     if (state.loggedOut.has("github")) return { status: 302, location: "https://github.com/login?return_to=" + encodeURIComponent(path) };
     if (path === "/settings/applications") return { body: githubOauthList(state) };
-    if (path === "/settings/apps/authorizations") return { body: githubAuthzList(state) };
+    if (path === "/settings/apps/authorizations") return { body: state.githubSudo ? githubSudoPage() : githubAuthzList(state) };
     if (path === "/settings/installations") return { body: githubInstallList(state) };
     let m = path.match(/^\/settings\/connections\/applications\/([^/]+)$/);
     if (m) {

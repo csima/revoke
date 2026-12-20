@@ -79,6 +79,51 @@ test.describe("github: three kinds of grant", () => {
     expect(apps.every(a => a.accountEmail === "octo-test")).toBe(true);
     expect(mock.revoked).toEqual([]);
   });
+
+  test("a list behind 'Confirm access' is skipped and named; the other lists are read and nothing stored is dropped", async ({ sidePanel, mock }) => {
+    const kinds = async () => (await storedApps(sidePanel)).filter(a => a.platform === "github").map(a => `${a.kind}:${a.name}`).sort();
+    const others = ["github-app-installation:Renovate", "github-app-installation:Vercel", "oauth:Git", "oauth:Git Tower", "oauth:Vercel"];
+
+    // First sync ever, with "Authorized GitHub Apps" asking to confirm access.
+    await fresh(sidePanel);
+    mock.githubSudo = true;
+    let res = await send<SyncResult>(sidePanel, { type: "SYNC_PLATFORM", platform: "github" });
+    expect(res.error).toBeFalsy();
+    expect(res.needsLogin).toBeFalsy();
+    expect(res.synced).toBe(5);
+    expect(res.notice).toMatch(/Authorized GitHub Apps not read.*confirm access/i);
+    expect(res.noticeUrl).toBe("https://github.com/settings/apps/authorizations");
+    expect(await kinds()).toEqual(others);
+
+    // Confirmed: the list is read, and nothing is said about it any more.
+    mock.githubSudo = false;
+    res = await send<SyncResult>(sidePanel, { type: "SYNC_PLATFORM", platform: "github" });
+    expect(res.notice).toBeFalsy();
+    expect(res.synced).toBe(6);
+    expect(await kinds()).toEqual(["github-app-authorization:Vercel", ...others]);
+    const authz = (await storedApps(sidePanel)).find(a => a.kind === "github-app-authorization")!;
+    await send(sidePanel, { type: "UPDATE_APP", app: { ...authz, notes: "keep me" } });
+
+    // Asked again later (sudo mode lapses after a couple of hours): the app
+    // stored from the unread list stays, notes and all, while an app that
+    // really left one of the lists that were read is dropped as usual.
+    mock.githubSudo = true;
+    mock.github.oauth = mock.github.oauth.filter(a => a.name !== "Git Tower");
+    res = await send<SyncResult>(sidePanel, { type: "SYNC_PLATFORM", platform: "github" });
+    expect(res.error).toBeFalsy();
+    expect(res.synced).toBe(4);
+    expect(res.notice).toMatch(/Authorized GitHub Apps not read/);
+    expect(await kinds()).toEqual(["github-app-authorization:Vercel", ...others.filter(k => k !== "oauth:Git Tower")]);
+    const kept = (await storedApps(sidePanel)).find(a => a.id === authz.id)!;
+    expect(kept.notes).toBe("keep me");
+    expect(kept.status).toBe("active");
+
+    // Revoking that app now says why it cannot, and does nothing.
+    const rev = await send<RevokeResult>(sidePanel, { type: "REVOKE_APP", app: kept });
+    expect(rev.ok).toBe(false);
+    expect(rev.error).toMatch(/confirm access/i);
+    expect(mock.revoked).toEqual([]);
+  });
 });
 
 test.describe("re-sync keeps what the user and enrichment added", () => {
