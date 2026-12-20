@@ -157,22 +157,29 @@ test.describe("login walls and unreadable pages", () => {
     expect((await storedApps(sidePanel)).filter(a => a.platform === "x")).toHaveLength(3);
   });
 
-  test("a page that lists nothing while apps are stored is reported as an error (no guessing, no data loss)", async ({ sidePanel, mock }) => {
+  test("a page that lists nothing is an error unless it says it is empty (no guessing, no data loss)", async ({ sidePanel, mock }) => {
     await fresh(sidePanel);
     await send(sidePanel, { type: "SYNC_PLATFORM", platform: "linkedin" });
-    mock.blank.add("linkedin"); // page renders with no rows
+    mock.blank.add("linkedin"); // a bare shell: no heading, no rows
     const res = await send<SyncResult>(sidePanel, { type: "SYNC_PLATFORM", platform: "linkedin" });
     expect(res.synced).toBe(0);
     expect(res.needsLogin).toBeFalsy();
-    expect(res.error).toMatch(/no apps were found .* 2 from an earlier sync/i);
-    // Empty result: nothing stored is dropped.
+    expect(res.error).toMatch(/could not read the linkedin page/i);
+    // Nothing stored is dropped.
     expect((await storedApps(sidePanel)).filter(a => a.platform === "linkedin")).toHaveLength(2);
 
-    // With nothing stored, an empty page is simply "0 apps" (a new account).
+    // The same bare shell with nothing stored is still an error, never "0 apps".
     await fresh(sidePanel);
-    const first = await send<SyncResult>(sidePanel, { type: "SYNC_PLATFORM", platform: "linkedin" });
-    expect(first.synced).toBe(0);
-    expect(first.error).toBeFalsy();
+    const shell = await send<SyncResult>(sidePanel, { type: "SYNC_PLATFORM", platform: "linkedin" });
+    expect(shell.synced).toBe(0);
+    expect(shell.error).toMatch(/could not read the linkedin page/i);
+
+    // A page that renders and says nothing is connected is a real "0 apps".
+    mock.blank.delete("linkedin");
+    mock.linkedin = [];
+    const empty = await send<SyncResult>(sidePanel, { type: "SYNC_PLATFORM", platform: "linkedin" });
+    expect(empty.error).toBeFalsy();
+    expect(empty.synced).toBe(0);
   });
 });
 

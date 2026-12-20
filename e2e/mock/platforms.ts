@@ -206,6 +206,10 @@ const REVOKE_JS = `
 `;
 
 // ── Google ────────────────────────────────────────────────────────────────────
+// What the list page says when the account has no apps at all. The reader
+// only accepts "no apps" from a page that says so (src/page/google.ts). This
+// wording has not been captured from a real empty account.
+const GOOGLE_EMPTY = `<p>You have no connections to third-party apps or services.</p>`;
 function googleAccount(state: MockState, path: string): { index: number; base: string } {
   const m = path.match(/^\/u\/(\d+)\//);
   return m ? { index: Number(m[1]), base: `/u/${m[1]}` } : { index: 0, base: "" };
@@ -222,7 +226,7 @@ function googleList(state: MockState, index: number, base = ""): string {
     `<li><a href="connections/link?id=${a.id}"><img src="${ICON}" alt=""><div>${esc(a.name)}</div></a></li>`).join("");
   return html("Third-party apps & services",
     `<header>Google Account</header><h1>Third-party apps &amp; services</h1>
-     <p>Keep track of your connections</p><ul>${listRows(state, "google", rows, "ul")}</ul>`);
+     <p>Keep track of your connections</p>${acct.apps.length ? "" : GOOGLE_EMPTY}<ul>${listRows(state, "google", rows, "ul")}</ul>`);
 }
 // The "Linked apps" page as a real account showed it on 2026-12-20 (structure
 // from e2e/_googleprobe.mjs): no <li> per app. Each app is a
@@ -245,7 +249,7 @@ function googleLinkedApps(state: MockState, index: number, base: string): string
        <li><b>Linked account</b> shares information between a Google service and an app.</li></ul>
        <a href="https://support.google.com/accounts/answer/16670080?hl=en">Learn more about your connections to third-party apps and services</a></div></span></div>
        <div role="toolbar">${chip(`Sign in with Google (${acct.apps.length})`)}${chip("Linked account (1)")}${chip("Access to (1)")}</div></div></div></div></li></ul>
-     <div jsaction="x"><div id="apps">${listRows(state, "google", rows, "#apps")}</div>${service}</div>
+     ${acct.apps.length ? "" : GOOGLE_EMPTY}<div jsaction="x"><div id="apps">${listRows(state, "google", rows, "#apps")}</div>${service}</div>
      <a href="${base}/linkedapps/settings">Settings</a></main>`);
 }
 function googleDetail(state: MockState, index: number, base: string, id: string): string {
@@ -416,7 +420,8 @@ function linkedinList(state: MockState): string {
       <img src="${ICON}" alt="${esc(a.name)}">
       <button type="button" aria-label="Remove ${esc(a.name)} service">Remove</button>
     </li>`).join("");
-  return html("Permitted services | LinkedIn", `<h1>Permitted services</h1><ul>${listRows(state, "linkedin", rows, "ul")}</ul>
+  const none = state.linkedin.length ? "" : `<p>You have not granted access to any services.</p>`;
+  return html("Permitted services | LinkedIn", `<h1>Permitted services</h1>${none}<ul>${listRows(state, "linkedin", rows, "ul")}</ul>
     <script>${REVOKE_JS}
       for (const li of document.querySelectorAll("li.permitted-service__wrapper")) {
         li.querySelector("button").onclick = () => mockRevoke({ platform: "linkedin", id: li.dataset.id }, () => li.remove());
@@ -425,17 +430,24 @@ function linkedinList(state: MockState): string {
 }
 
 // ── Facebook ──────────────────────────────────────────────────────────────────
+// Mirrors what src/page/facebook.ts reads on the real Apps and Websites page:
+// each app links to its app_details page, sits beside "Added on <date>" and a
+// Remove button, and removing asks "Remove <app>?" in a dialog that mentions
+// "connections between Facebook and <app>" and has a pre-ticked notify box.
 function facebookList(state: MockState): string {
   if (state.blank.has("facebook")) return blankPage(state, "Facebook settings", "Apps and websites");
   const rows = state.facebook.map(a => `
-    <div class="row" data-id="${a.id}" style="display:flex;gap:12px;align-items:center;padding:8px">
+    <div class="row" data-id="${a.id}" data-name="${esc(a.name)}" style="display:flex;gap:12px;align-items:center;padding:8px">
       <img src="${ICON}" alt="" width="32" height="32">
-      <div><span>${esc(a.name)}</span><span>Added on Jan 2, 2024</span></div>
+      <a href="/settings/applications/app_details/?app_id=${a.id}">${esc(a.name)}</a><span>Added on Jan 2, 2024</span>
       <div role="button" aria-label="Remove" tabindex="0" style="padding:6px 12px;border:1px solid #888">Remove</div>
     </div>`).join("");
-  return html("Apps and websites | Facebook", `<h1>Apps and websites</h1><div id="list">${listRows(state, "facebook", rows, "#list")}</div>
+  const none = state.facebook.length ? "" : `<p>You have no apps or websites to review.</p>`;
+  return html("Apps and websites | Facebook", `<h1>Apps and websites</h1>${none}<div id="list">${listRows(state, "facebook", rows, "#list")}</div>
     <div id="dlg" role="dialog" hidden style="position:fixed;top:60px;left:40px;width:420px;background:#fff;border:1px solid #000;padding:16px">
+      <h2 id="dlgtitle"></h2>
       <p id="dlgtext"></p>
+      <label><input type="checkbox" id="notify" checked aria-label="Allow Facebook to notify the app that your login connection was removed"> Notify the app</label>
       <div style="display:flex;gap:8px"><div role="button" id="cancel" style="padding:6px 12px;border:1px solid #888">Cancel</div>
       <div role="button" id="ok" aria-label="Remove" style="padding:6px 12px;border:1px solid #888">Remove</div></div>
     </div>
@@ -443,14 +455,17 @@ function facebookList(state: MockState): string {
       let pending = null;
       // Real mouse events only, like Facebook's React UI: ignore script clicks.
       const real = fn => e => { if (e.isTrusted) fn(e); };
-      for (const row of document.querySelectorAll(".row")) {
-        row.querySelector("[role=button]").addEventListener("click", real(() => {
-          pending = row;
-          document.getElementById("dlgtext").textContent =
-            "Remove " + row.querySelector("span").textContent + "? It will no longer have access to your information.";
-          document.getElementById("dlg").hidden = false;
-        }));
-      }
+      document.getElementById("list").addEventListener("click", real(e => {
+        const button = e.target.closest("[role=button]");
+        const row = button && button.closest(".row");
+        if (!row) return;
+        pending = row;
+        document.getElementById("dlgtitle").textContent = "Remove " + row.dataset.name + "?";
+        document.getElementById("dlgtext").textContent =
+          "This will remove connections between Facebook and " + row.dataset.name + ". It will no longer have access to your information.";
+        document.getElementById("notify").checked = true;
+        document.getElementById("dlg").hidden = false;
+      }));
       document.getElementById("cancel").addEventListener("click", real(() => { document.getElementById("dlg").hidden = true; }));
       document.getElementById("ok").addEventListener("click", real(() => {
         const row = pending;
