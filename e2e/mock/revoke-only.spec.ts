@@ -67,7 +67,10 @@ test.describe("revoking the only app on a platform", () => {
         mock.slowAfterRevoke.add(key);
         const res = await revokeIgnored();
         expect(res.ok, `a list that is still loading is not an empty list (${res.detail})`).toBe(false);
-        expect(res.error).toMatch(/still present/i);
+        // Readers that wait for the rows see the app again; readers that only
+        // accept a list with rows or an explicit "no apps" statement (LinkedIn,
+        // Facebook) give up on the half-rendered page first. Neither is a success.
+        expect(res.error).toMatch(/still present|did not load afterwards/i);
         expect(await status()).toBe("active");
         mock.slowAfterRevoke.delete(key);
         mock.slow.delete(key);

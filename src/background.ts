@@ -1099,9 +1099,14 @@ async function waitForList(
 ): Promise<PageState> {
   if (page === facebookPage) await expandFacebookList(tabId);
   let st: PageState = UNREAD;
+  // `tries` reads about a second apart. A reader that waits for its page
+  // itself (Google's takes up to 16 s to give up on one that is not ready)
+  // counts against the same time, so an unreadable page is reported in well
+  // under a minute instead of after `tries` such waits.
+  const deadline = Date.now() + tries * 1500;
   for (let i = 0; i < tries; i++) {
     st = (await execIn<PageState>(tabId, page, ["state", name, targetHref]).catch(() => null)) || UNREAD;
-    if (st.needsLogin || st.present || st.rows > 0) break;
+    if (st.needsLogin || st.present || st.rows > 0 || Date.now() >= deadline) break;
     await sleep(1000);
   }
   return { ...st, ready: !!st.ready && (await onListPage(tabId, listUrl)) };
@@ -1390,10 +1395,13 @@ async function facebookDomRevoke(tabId: number, app: AppEntry): Promise<RevokeRe
     }
 
     if (!dc) return { ok: false, error: "No unique safe Facebook confirmation; nothing confirmed" };
+    // The removal has been confirmed by now. A list that cannot be paged
+    // through afterwards is "could not verify", like any other unread list —
+    // not a pagination error that leaves the user guessing what happened.
     const reread = async (tries: number) => {
       await chrome.tabs.update(tabId, { url: listUrl });
       await sleep(5500);
-      return waitForList(tabId, facebookPage, name, listUrl, tries, app.revokeUrl || undefined);
+      return waitForList(tabId, facebookPage, name, listUrl, tries, app.revokeUrl || undefined).catch(() => UNREAD);
     };
     return await verifyGone(name, "Facebook", before.rows, await reread(4), "removed via Facebook (CDP real click)", () => reread(PATIENT_POLLS));
   } finally {
