@@ -30,6 +30,9 @@ export function SyncScreen({ rows, navStatus, stopping, onDone, onHide, onStop, 
   const needLogin = rows.filter(r => rowState(r) === "needs-login");
   const failed = rows.filter(r => ["wrong-page", "error"].includes(rowState(r)));
   const partial = rows.filter(r => rowState(r) === "ok" && r.notice);
+  const partialNote = partial.length
+    ? `${partial.map(r => platformLabel(r.platform)).join(", ")} ${partial.length === 1 ? "was" : "were"} read in part — see the note below.`
+    : "";
   const queued = rows.some(r => r.pending && r.queued);
   const pct = rows.length ? Math.round((finished / rows.length) * 100) : 0;
 
@@ -40,10 +43,9 @@ export function SyncScreen({ rows, navStatus, stopping, onDone, onHide, onStop, 
           needLogin.length ? `${needLogin.map(r => platformLabel(r.platform)).join(", ")} need${needLogin.length === 1 ? "s" : ""} sign-in or account verification first.` : "",
           failed.length ? `${failed.map(r => platformLabel(r.platform)).join(", ")} couldn't be read.` : "",
           "Fix those, then retry just that platform.",
+          partialNote,
         ].filter(Boolean).join(" ")
-      : partial.length
-        ? `${partial.map(r => platformLabel(r.platform)).join(", ")} ${partial.length === 1 ? "was" : "were"} read in part — see the note below.`
-        : "Every platform was read.";
+      : partialNote || "Every platform was read.";
 
   return (
     <div className="screen" data-testid="sync-overlay" data-all-done={allDone ? "true" : "false"} style={{ zIndex: 200 }}>
