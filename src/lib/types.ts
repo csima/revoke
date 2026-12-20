@@ -120,10 +120,6 @@ export interface PageListResult {
   accountEmail: string | null;
   pageTotal: number | null;
   needsLogin: boolean;
-  /** No app was read, and the page does not look like an empty list either. */
-  unreadable?: boolean;
-  /** What the page looked like when nothing was read (counts and tag names only). */
-  shape?: Record<string, unknown> | null;
 }
 
 export interface RevokeResult {

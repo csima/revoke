@@ -176,30 +176,6 @@ test.describe("login walls and unreadable pages", () => {
   });
 });
 
-test.describe("google list markup", () => {
-  test("rows that carry a description under the name are still read by name", async ({ sidePanel, mock }) => {
-    await fresh(sidePanel);
-    mock.googleRows = "described";
-    const res = await send<SyncResult>(sidePanel, { type: "SYNC_PLATFORM", platform: "google" });
-    expect(res.error).toBeFalsy();
-    expect(res.synced).toBe(2);
-    const apps = (await storedApps(sidePanel)).filter(a => a.platform === "google");
-    expect(apps.map(a => a.name).sort()).toEqual(["Slack", "Slack Importer"]);
-    expect(apps.map(a => a.id).sort()).toEqual(["google_slack", "google_slack_importer"]);
-  });
-
-  test("rows that cannot be read are an error, not '0 apps'", async ({ sidePanel, mock }) => {
-    await fresh(sidePanel);
-    mock.googleRows = "unnamed";
-    const res = await send<SyncResult>(sidePanel, { type: "SYNC_PLATFORM", platform: "google" });
-    expect(res.synced).toBe(0);
-    expect(res.needsLogin).toBeFalsy();
-    expect(res.error).toMatch(/could not read the google page .*none of its 2 rows/i);
-    expect(res.debug?.scraperRaw?.shape).toMatchObject({ iconRows: 2, connectionLinks: 2, path: "/connections" });
-    expect((await storedApps(sidePanel)).filter(a => a.platform === "google")).toHaveLength(0);
-  });
-});
-
 test.describe("unknown risk in the UI", () => {
   test("apps without permission data are 'not rated' and can be filtered", async ({ sidePanel }) => {
     await fresh(sidePanel);

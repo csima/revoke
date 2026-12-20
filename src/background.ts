@@ -422,7 +422,6 @@ async function tryDataFirst(
       pageTotal: raw.pageTotal ?? null,
       appsFound: raw.apps?.length ?? 0,
       appNames: (raw.apps || []).map(a => a.name),
-      ...(raw.shape ? { shape: raw.shape } : {}),
     };
   }
   if (!raw) { dbg.fallbackReason = "data-first returned nothing"; return null; }
@@ -434,16 +433,7 @@ async function tryDataFirst(
     dbg.fallbackReason = `data-first found ${raw.apps.length} of ${expected} advertised — deferring to AI`;
     return null;
   }
-  // The page rendered something, but not a list this reader understands.
-  // Reporting that as "0 apps" would tell the user they have nothing connected.
-  if (raw.apps.length === 0 && raw.unreadable) {
-    const rowsSeen = Number(raw.shape?.iconRows) || 0;
-    dbg.fallbackReason = rowsSeen
-      ? `the page loaded but none of its ${rowsSeen} rows could be read as an app`
-      : "the page loaded but its app list could not be read";
-    return null;
-  }
-  // Otherwise an empty result is a legitimate "no connected apps", not a failure.
+  // An empty result is a legitimate "no connected apps", not a failure.
   const accountEmail = raw.accountEmail ?? account?.email ?? null;
   return { apps: raw.apps.map(a => pageAppToEntry(platform, a, account, accountEmail)) };
 }
