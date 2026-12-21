@@ -1,5 +1,5 @@
 import { test, expect, send, storedApps, fresh, byName } from "./fixtures";
-import type { SyncResult } from "../../src/lib/types";
+import type { RevokeResult, SyncResult } from "../../src/lib/types";
 
 test.describe.configure({ timeout: 120_000 });
 
@@ -77,6 +77,51 @@ test.describe("github: three kinds of grant", () => {
     expect(renovate.riskLevel).toBe("high");
     expect(apps.find(a => a.kind === "oauth" && a.name === "Git")!.riskLevel).toBe("medium");
     expect(apps.every(a => a.accountEmail === "octo-test")).toBe(true);
+    expect(mock.revoked).toEqual([]);
+  });
+
+  test("a list behind 'Confirm access' is skipped and named; the other lists are read and nothing stored is dropped", async ({ sidePanel, mock }) => {
+    const kinds = async () => (await storedApps(sidePanel)).filter(a => a.platform === "github").map(a => `${a.kind}:${a.name}`).sort();
+    const others = ["github-app-installation:Renovate", "github-app-installation:Vercel", "oauth:Git", "oauth:Git Tower", "oauth:Vercel"];
+
+    // First sync ever, with "Authorized GitHub Apps" asking to confirm access.
+    await fresh(sidePanel);
+    mock.githubSudo = true;
+    let res = await send<SyncResult>(sidePanel, { type: "SYNC_PLATFORM", platform: "github" });
+    expect(res.error).toBeFalsy();
+    expect(res.needsLogin).toBeFalsy();
+    expect(res.synced).toBe(5);
+    expect(res.notice).toMatch(/Authorized GitHub Apps not read.*confirm access/i);
+    expect(res.noticeUrl).toBe("https://github.com/settings/apps/authorizations");
+    expect(await kinds()).toEqual(others);
+
+    // Confirmed: the list is read, and nothing is said about it any more.
+    mock.githubSudo = false;
+    res = await send<SyncResult>(sidePanel, { type: "SYNC_PLATFORM", platform: "github" });
+    expect(res.notice).toBeFalsy();
+    expect(res.synced).toBe(6);
+    expect(await kinds()).toEqual(["github-app-authorization:Vercel", ...others]);
+    const authz = (await storedApps(sidePanel)).find(a => a.kind === "github-app-authorization")!;
+    await send(sidePanel, { type: "UPDATE_APP", app: { ...authz, notes: "keep me" } });
+
+    // Asked again later (sudo mode lapses after a couple of hours): the app
+    // stored from the unread list stays, notes and all, while an app that
+    // really left one of the lists that were read is dropped as usual.
+    mock.githubSudo = true;
+    mock.github.oauth = mock.github.oauth.filter(a => a.name !== "Git Tower");
+    res = await send<SyncResult>(sidePanel, { type: "SYNC_PLATFORM", platform: "github" });
+    expect(res.error).toBeFalsy();
+    expect(res.synced).toBe(4);
+    expect(res.notice).toMatch(/Authorized GitHub Apps not read/);
+    expect(await kinds()).toEqual(["github-app-authorization:Vercel", ...others.filter(k => k !== "oauth:Git Tower")]);
+    const kept = (await storedApps(sidePanel)).find(a => a.id === authz.id)!;
+    expect(kept.notes).toBe("keep me");
+    expect(kept.status).toBe("active");
+
+    // Revoking that app now says why it cannot, and does nothing.
+    const rev = await send<RevokeResult>(sidePanel, { type: "REVOKE_APP", app: kept });
+    expect(rev.ok).toBe(false);
+    expect(rev.error).toMatch(/confirm access/i);
     expect(mock.revoked).toEqual([]);
   });
 });
@@ -157,22 +202,55 @@ test.describe("login walls and unreadable pages", () => {
     expect((await storedApps(sidePanel)).filter(a => a.platform === "x")).toHaveLength(3);
   });
 
-  test("a page that lists nothing while apps are stored is reported as an error (no guessing, no data loss)", async ({ sidePanel, mock }) => {
+  test("a page that lists nothing is an error unless it says it is empty (no guessing, no data loss)", async ({ sidePanel, mock }) => {
     await fresh(sidePanel);
     await send(sidePanel, { type: "SYNC_PLATFORM", platform: "linkedin" });
-    mock.blank.add("linkedin"); // page renders with no rows
+    mock.blank.add("linkedin"); // a bare shell: no heading, no rows
     const res = await send<SyncResult>(sidePanel, { type: "SYNC_PLATFORM", platform: "linkedin" });
     expect(res.synced).toBe(0);
     expect(res.needsLogin).toBeFalsy();
-    expect(res.error).toMatch(/no apps were found .* 2 from an earlier sync/i);
-    // Empty result: nothing stored is dropped.
+    expect(res.error).toMatch(/could not read the linkedin page/i);
+    // Nothing stored is dropped.
     expect((await storedApps(sidePanel)).filter(a => a.platform === "linkedin")).toHaveLength(2);
 
-    // With nothing stored, an empty page is simply "0 apps" (a new account).
+    // The same bare shell with nothing stored is still an error, never "0 apps".
     await fresh(sidePanel);
-    const first = await send<SyncResult>(sidePanel, { type: "SYNC_PLATFORM", platform: "linkedin" });
-    expect(first.synced).toBe(0);
-    expect(first.error).toBeFalsy();
+    const shell = await send<SyncResult>(sidePanel, { type: "SYNC_PLATFORM", platform: "linkedin" });
+    expect(shell.synced).toBe(0);
+    expect(shell.error).toMatch(/could not read the linkedin page/i);
+
+    // A page that renders and says nothing is connected is a real "0 apps".
+    mock.blank.delete("linkedin");
+    mock.linkedin = [];
+    const empty = await send<SyncResult>(sidePanel, { type: "SYNC_PLATFORM", platform: "linkedin" });
+    expect(empty.error).toBeFalsy();
+    expect(empty.synced).toBe(0);
+  });
+});
+
+// The mock's "linkedapps" page mirrors Google's real Linked apps page, where
+// no app sits in a <li> and the only icon-bearing <li> is the "View by" bar.
+test.describe("google: the Linked apps page", () => {
+  test("lists every app link, and nothing from the 'View by' bar or the Google service row", async ({ sidePanel, mock }) => {
+    await fresh(sidePanel);
+    mock.googleMarkup = "linkedapps";
+    const res = await send<SyncResult>(sidePanel, { type: "SYNC_PLATFORM", platform: "google" });
+    expect(res.error).toBeFalsy();
+    expect(res.synced).toBe(2);
+    const apps = (await storedApps(sidePanel)).filter(a => a.platform === "google");
+    expect(apps.map(a => a.name).sort()).toEqual(["Slack", "Slack Importer"]);
+    for (const a of apps) expect(a.revokeUrl).toMatch(/\/linkedapps\/overview\/g[12]$/);
+  });
+
+  test("revokes the chosen app from its own page", async ({ sidePanel, mock }) => {
+    await fresh(sidePanel);
+    mock.googleMarkup = "linkedapps";
+    await send(sidePanel, { type: "SYNC_PLATFORM", platform: "google" });
+    const target = byName(await storedApps(sidePanel), "google", "Slack")[0];
+    const res = await send<RevokeResult>(sidePanel, { type: "REVOKE_APP", app: target });
+    expect(res.ok, res.error).toBe(true);
+    expect(mock.revoked.map(r => r.name)).toEqual(["Slack"]);
+    expect(mock.google[0].apps.map(a => a.name)).toEqual(["Slack Importer"]);
   });
 });
 

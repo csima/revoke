@@ -22,12 +22,21 @@ export function githubPage(op: GithubOp, name?: string, kind?: GithubKind): any 
     "github-app-installation": "https://github.com/settings/installations",
   };
   const KINDS = Object.keys(LISTS) as GithubKind[];
+  const LIST_NAMES: Record<GithubKind, string> = {
+    "oauth": "Authorized OAuth Apps",
+    "github-app-authorization": "Authorized GitHub Apps",
+    "github-app-installation": "Installed GitHub Apps",
+  };
   const SKIP = new Set([
     "revoke", "revoke access", "configure", "manage", "edit", "review request", "update",
     "install", "uninstall", "suspend", "report abuse", "next", "previous", "learn more",
   ]);
   const clean = (s: string | null | undefined) => (s || "").replace(/\s+/g, " ").trim();
   const okName = (n: string) => n.length >= 2 && n.length <= 80 && !SKIP.has(n.toLowerCase());
+
+  const isReauthDoc = (doc: Document, url: string) =>
+    /\/(?:sessions\/(?:sudo|verified-device)|sudo)(?:\/|$)/.test(new URL(url, "https://github.com").pathname) ||
+    /confirm access|sudo mode|verify your identity/i.test(doc.querySelector('h1,h2')?.textContent || "");
 
   const isLoginDoc = (doc: Document, url: string) =>
     /\/(login|session|sessions)(\/|\?|$)/.test(new URL(url, "https://github.com").pathname + "?") ||
@@ -97,7 +106,7 @@ export function githubPage(op: GithubOp, name?: string, kind?: GithubKind): any 
   // Fetch every page of one list (lists paginate with ?page=N).
   // `ready`: every page fetched was the list page itself (not a redirect to
   // somewhere else, not an empty shell), so "no rows" really means no apps.
-  const fetchList = async (k: GithubKind): Promise<{ needsLogin: boolean; rows: Row[]; ok: boolean; ready: boolean }> => {
+  const fetchList = async (k: GithubKind): Promise<{ needsLogin: boolean; rows: Row[]; ok: boolean; ready: boolean; needsReauth?: boolean }> => {
     const rows: Row[] = [];
     const seen = new Set<string>();
     const pathOf = (u: string) => { try { return new URL(u, location.href).pathname.replace(/\/+$/, ""); } catch { return ""; } };
@@ -109,11 +118,16 @@ export function githubPage(op: GithubOp, name?: string, kind?: GithubKind): any 
       catch { return { needsLogin: false, rows, ok: page > 1, ready: false }; }
       const html = await res.text();
       const doc = new DOMParser().parseFromString(html, "text/html");
+      if (isReauthDoc(doc, res.url || url)) return { needsLogin: false, needsReauth: true, rows: [], ok: false, ready: false };
       if (isLoginDoc(doc, res.url || url)) return { needsLogin: true, rows: [], ok: false, ready: false };
       if (!res.ok) return { needsLogin: false, rows, ok: page > 1, ready: false };
+      // Fetched settings pages include hidden error templates for overlays.
+      // Inspect a copy without inert content; keep genuine page errors fatal.
+      const readable = doc.body.cloneNode(true) as HTMLElement;
+      readable.querySelectorAll('[hidden], [aria-hidden="true"], template, script, style').forEach(e => e.remove());
       if (
         pathOf(res.url || url) !== pathOf(LISTS[k]) || !doc.querySelector("h1, h2, h3") ||
-        /something went wrong|try again|(couldn.t|could not|failed to|unable to) load/i.test(doc.body?.textContent || "")
+        /something went wrong|try again|(couldn.t|could not|failed to|unable to) load/i.test(readable.textContent || "")
       ) ready = false;
       let added = 0;
       for (const r of rowsFrom(doc, k)) {
@@ -176,12 +190,20 @@ export function githubPage(op: GithubOp, name?: string, kind?: GithubKind): any 
 
   if (op === "list") {
     return (async () => {
+      if (isReauthDoc(document, location.href)) return { apps: [], needsLogin: false, ready: false, error: "GitHub requires account verification (reauthentication). Complete it in GitHub settings." };
       if (pageIsLogin()) return { apps: [], accountEmail: null, pageTotal: null, needsLogin: true };
       const results = await Promise.all(KINDS.map(fetchList));
       if (results.some(r => r.needsLogin)) return { apps: [], accountEmail: null, pageTotal: null, needsLogin: true };
-      // If the primary list could not be read at all, report nothing rather
+      // GitHub puts some of these lists behind "Confirm access" (sudo mode) on
+      // their own — in December 2026 "Authorized GitHub Apps" asks for it while
+      // the other two load normally. Such a list is left out and named, and
+      // the caller keeps what it stored from it; the lists that did load are
+      // each complete, so they are still worth reporting.
+      const unread = KINDS.filter((_, i) => results[i].needsReauth);
+      if (unread.length === KINDS.length) return { apps: [], needsLogin: false, ready: false, error: "GitHub asks you to confirm access (sudo mode) before it shows your applications — that is not a new sign-in. Open GitHub's Applications settings, confirm, then sync again. Nothing was changed." };
+      // Any other list that could not be read in full: report nothing rather
       // than a partial list that would look like apps had been removed.
-      if (!results[0].ok) return null;
+      if (results.some(r => !r.needsReauth && (!r.ok || !r.ready))) return { apps: [], needsLogin: false, ready: false, error: "GitHub authorization lists are incomplete; no partial scan was saved" };
       const apps: Row[] = [];
       const seen = new Set<string>();
       for (const r of results) {
@@ -194,6 +216,14 @@ export function githubPage(op: GithubOp, name?: string, kind?: GithubKind): any 
       }
       await fetchDetails(apps);
       const login = document.querySelector("meta[name='user-login']")?.getAttribute("content") || null;
+      if (unread.length) {
+        const names = unread.map(k => LIST_NAMES[k]).join(" and ");
+        return {
+          apps, accountEmail: login, pageTotal: null, needsLogin: false, unreadKinds: unread,
+          notice: `${names} not read: GitHub asks you to confirm access first. Open that list on GitHub, confirm, then sync again.`,
+          noticeUrl: LISTS[unread[0]],
+        };
+      }
       return { apps, accountEmail: login, pageTotal: null, needsLogin: false };
     })();
   }
@@ -209,6 +239,7 @@ export function githubPage(op: GithubOp, name?: string, kind?: GithubKind): any 
       for (const k of (kind ? [kind] : KINDS)) {
         const r = await fetchList(k);
         if (r.needsLogin) return { needsLogin: true, href: null, kind: null, rows: 0 };
+        if (r.needsReauth) return { needsLogin: false, href: null, kind: null, rows: 0, error: `GitHub asks you to confirm access before it shows ${LIST_NAMES[k]}. Open ${LISTS[k]}, confirm, then try again` };
         if (!r.ok) return { needsLogin: false, href: null, kind: null, rows: 0, error: "could not read " + LISTS[k] };
         total += r.rows.length;
         ready = ready && r.ready;

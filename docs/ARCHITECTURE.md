@@ -204,8 +204,18 @@ extractor, and always closes the tab — including on timeout.
 **Login wall:** If `needsLogin: true`, sync returns immediately — AI is **not**
 used (it cannot authenticate).
 
-**Incomplete list:** If app count is far below `pageTotal` (Google), returns
-`null` to trigger AI fallback.
+**Incomplete list:** A reader that reports `ready: false` or an `error`, or a
+count that differs from the page's advertised `pageTotal`, is never merged. For
+Google, GitHub, LinkedIn, Facebook and X the sync then fails with "Could not
+read the … page" (no AI fallback); nothing stored is changed.
+
+**A list behind "Confirm access" (GitHub):** GitHub can answer one of its three
+lists with its sudo-mode page while the others load (seen December 2026 for
+`/settings/apps/authorizations`). Each list is complete by itself, so the
+reader returns the lists that loaded plus `unreadKinds`, `notice` and
+`noticeUrl`. `mergeSync` keeps stored apps of an unread kind (`keep`), and the
+sync screen shows the notice with a button that opens the list. If all three
+ask, the sync fails and nothing is changed.
 
 **Multiple Google accounts:** `syncPlatform("google")` runs `syncOne` once per
 account in `settings.accounts.google`, each against its `/u/N/` URL and merged

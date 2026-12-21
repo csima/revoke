@@ -79,6 +79,8 @@ export interface MockState {
   bounceAfterRevoke: Set<PlatformKey>;
   /** GitHub: every app's own page shows a different app (stale link / redirect). */
   githubWrongDetail: boolean;
+  /** GitHub: "Authorized GitHub Apps" answers with the "Confirm access" (sudo) page; the other lists load. */
+  githubSudo: boolean;
   /** X: clicking a row's "Revoke access" opens nothing, while a stale, hidden confirmation sheet for another app is in the page. */
   xStaleSheet: boolean;
   /** Platforms that accept the revoke click but do nothing (the app stays connected). */
@@ -88,6 +90,9 @@ export interface MockState {
   /** Revoke attempts a `noop` platform ignored. */
   ignored: Array<{ platform: string; id: string }>;
   google: Record<number, { email: string; apps: MockApp[] }>;
+  /** Which Google list page is served: the older <ul><li> list, or the
+   *  "Linked apps" page as captured from a real account on 2026-12-20. */
+  googleMarkup: "list" | "linkedapps";
   github: { oauth: MockApp[]; authorizations: MockApp[]; installations: MockApp[] };
   linkedin: MockApp[];
   facebook: MockApp[];
@@ -116,10 +121,12 @@ export function defaultState(): MockState {
     bounce: new Set(),
     bounceAfterRevoke: new Set(),
     githubWrongDetail: false,
+    githubSudo: false,
     xStaleSheet: false,
     noop: new Set(),
     blankAfterRevoke: new Set(),
     ignored: [],
+    googleMarkup: "list",
     google: {
       0: {
         email: "first@example.test",
@@ -202,6 +209,10 @@ const REVOKE_JS = `
 `;
 
 // ── Google ────────────────────────────────────────────────────────────────────
+// What the list page says when the account has no apps at all. The reader
+// only accepts "no apps" from a page that says so (src/page/google.ts). This
+// wording has not been captured from a real empty account.
+const GOOGLE_EMPTY = `<p>You have no connections to third-party apps or services.</p>`;
 function googleAccount(state: MockState, path: string): { index: number; base: string } {
   const m = path.match(/^\/u\/(\d+)\//);
   return m ? { index: Number(m[1]), base: `/u/${m[1]}` } : { index: 0, base: "" };
@@ -209,15 +220,40 @@ function googleAccount(state: MockState, path: string): { index: number; base: s
 function googleLogin(): string {
   return html("Sign in - Google Accounts", `<h1>Sign in</h1><input type="email" name="identifier">`);
 }
-function googleList(state: MockState, index: number): string {
+function googleList(state: MockState, index: number, base = ""): string {
   const acct = state.google[index];
   if (!acct) return googleLogin();
   if (state.blank.has("google")) return blankPage(state, "Google Account", "Third-party apps & services");
+  if (state.googleMarkup === "linkedapps") return googleLinkedApps(state, index, base);
   const rows = acct.apps.map(a =>
     `<li><a href="connections/link?id=${a.id}"><img src="${ICON}" alt=""><div>${esc(a.name)}</div></a></li>`).join("");
   return html("Third-party apps & services",
     `<header>Google Account</header><h1>Third-party apps &amp; services</h1>
-     <p>Keep track of your connections</p><ul>${listRows(state, "google", rows, "ul")}</ul>`);
+     <p>Keep track of your connections</p>${acct.apps.length ? "" : GOOGLE_EMPTY}<ul>${listRows(state, "google", rows, "ul")}</ul>`);
+}
+// The "Linked apps" page as a real account showed it on 2026-12-20 (structure
+// from e2e/_googleprobe.mjs): no <li> per app. Each app is a
+// <div jsname><a href="/linkedapps/overview/<id>"> holding an
+// <img role="presentation"> and the name; the page's only icon-bearing <li> is
+// the "View by" bar, with a help popup and the filter chips; and a Google
+// service row links to /linkedapps itself, with a status under its name.
+function googleLinkedApps(state: MockState, index: number, base: string): string {
+  const acct = state.google[index];
+  const rows = acct.apps.map((a, i) =>
+    `<div jsname="r${i}"><a href="${base}/linkedapps/overview/${a.id}" jsaction="click:open" data-provider-index="${i}"><span jsname="ink"></span><div><div><div><img role="presentation" src="${ICON}" data-iml="1"></div><div><div><div>${esc(a.name)}</div></div></div></div></div></a></div>`).join("");
+  const service =
+    `<div jsname="svc" jsaction="click:open" data-service-id="1"><a href="${base}/linkedapps" jsaction="click:open"><span jsname="ink"></span><div><div><div><img role="presentation" src="${ICON}" data-iml="1"></div><div><div><div>Search</div></div></div><div><div aria-label="Linked">Linked</div></div></div></div></a></div>`;
+  const chip = (label: string) => `<button jsaction="click:filter" aria-pressed="false"><span>${label}</span></button>`;
+  return html("Linked apps",
+    `<header role="banner"><a href="/?tab=kk" aria-label="Google Account"><span>Account</span></a></header>
+     <main><h1>Linked apps</h1>
+     <ul><li><div><div><div><div>View by:<span></span><span><button jsaction="click:help" aria-label="Help"><svg width="20" height="20"></svg></button>
+       <div role="dialog" jsaction="x" hidden><ul><li><b>Sign in with Google</b> lets you use your Google Account to sign in to an app.</li>
+       <li><b>Linked account</b> shares information between a Google service and an app.</li></ul>
+       <a href="https://support.google.com/accounts/answer/16670080?hl=en">Learn more about your connections to third-party apps and services</a></div></span></div>
+       <div role="toolbar">${chip(`Sign in with Google (${acct.apps.length})`)}${chip("Linked account (1)")}${chip("Access to (1)")}</div></div></div></div></li></ul>
+     ${acct.apps.length ? "" : GOOGLE_EMPTY}<div jsaction="x"><div id="apps">${listRows(state, "google", rows, "#apps")}</div>${service}</div>
+     <a href="${base}/linkedapps/settings">Settings</a></main>`);
 }
 function googleDetail(state: MockState, index: number, base: string, id: string): string {
   const app = state.google[index]?.apps.find(a => a.id === id);
@@ -283,6 +319,19 @@ function ghGrantRow(a: MockApp, authz: boolean): string {
         ${control}
       </div></div>
     </div>`;
+}
+// GitHub's "Confirm access" page, as /settings/apps/authorizations answered on
+// 2026-12-20 for a signed-in account: status 200 at the same URL, no password
+// field for a passkey account, the settings frame replaced by div#sudo.
+function githubSudoPage(): string {
+  return html("Confirm access", `<main><div id="sudo">
+    <h1>Confirm access</h1>
+    <div id="header-passkey"><h2>Passkey</h2></div>
+    <form action="/sessions/sudo" method="post"><button type="submit" class="btn btn-primary">Use passkey</button></form>
+    <div hidden><div id="header-mobile"><h2>GitHub Mobile</h2></div>
+      <form action="/sessions/sudo" method="post"><button type="submit">Send</button></form></div>
+    <h2>Having problems?</h2>
+  </div></main>`, GH_HEAD);
 }
 function githubOauthList(state: MockState): string {
   if (state.blank.has("github")) return blankPage(state, "GitHub", "Applications", GH_HEAD);
@@ -387,7 +436,8 @@ function linkedinList(state: MockState): string {
       <img src="${ICON}" alt="${esc(a.name)}">
       <button type="button" aria-label="Remove ${esc(a.name)} service">Remove</button>
     </li>`).join("");
-  return html("Permitted services | LinkedIn", `<h1>Permitted services</h1><ul>${listRows(state, "linkedin", rows, "ul")}</ul>
+  const none = state.linkedin.length ? "" : `<p>You have not granted access to any services.</p>`;
+  return html("Permitted services | LinkedIn", `<h1>Permitted services</h1>${none}<ul>${listRows(state, "linkedin", rows, "ul")}</ul>
     <script>${REVOKE_JS}
       for (const li of document.querySelectorAll("li.permitted-service__wrapper")) {
         li.querySelector("button").onclick = () => mockRevoke({ platform: "linkedin", id: li.dataset.id }, () => li.remove());
@@ -396,17 +446,24 @@ function linkedinList(state: MockState): string {
 }
 
 // ── Facebook ──────────────────────────────────────────────────────────────────
+// Mirrors what src/page/facebook.ts reads on the real Apps and Websites page:
+// each app links to its app_details page, sits beside "Added on <date>" and a
+// Remove button, and removing asks "Remove <app>?" in a dialog that mentions
+// "connections between Facebook and <app>" and has a pre-ticked notify box.
 function facebookList(state: MockState): string {
   if (state.blank.has("facebook")) return blankPage(state, "Facebook settings", "Apps and websites");
   const rows = state.facebook.map(a => `
-    <div class="row" data-id="${a.id}" style="display:flex;gap:12px;align-items:center;padding:8px">
+    <div class="row" data-id="${a.id}" data-name="${esc(a.name)}" style="display:flex;gap:12px;align-items:center;padding:8px">
       <img src="${ICON}" alt="" width="32" height="32">
-      <div><span>${esc(a.name)}</span><span>Added on Jan 2, 2024</span></div>
+      <a href="/settings/applications/app_details/?app_id=${a.id}">${esc(a.name)}</a><span>Added on Jan 2, 2024</span>
       <div role="button" aria-label="Remove" tabindex="0" style="padding:6px 12px;border:1px solid #888">Remove</div>
     </div>`).join("");
-  return html("Apps and websites | Facebook", `<h1>Apps and websites</h1><div id="list">${listRows(state, "facebook", rows, "#list")}</div>
+  const none = state.facebook.length ? "" : `<p>You have no apps or websites to review.</p>`;
+  return html("Apps and websites | Facebook", `<h1>Apps and websites</h1>${none}<div id="list">${listRows(state, "facebook", rows, "#list")}</div>
     <div id="dlg" role="dialog" hidden style="position:fixed;top:60px;left:40px;width:420px;background:#fff;border:1px solid #000;padding:16px">
+      <h2 id="dlgtitle"></h2>
       <p id="dlgtext"></p>
+      <label><input type="checkbox" id="notify" checked aria-label="Allow Facebook to notify the app that your login connection was removed"> Notify the app</label>
       <div style="display:flex;gap:8px"><div role="button" id="cancel" style="padding:6px 12px;border:1px solid #888">Cancel</div>
       <div role="button" id="ok" aria-label="Remove" style="padding:6px 12px;border:1px solid #888">Remove</div></div>
     </div>
@@ -414,14 +471,17 @@ function facebookList(state: MockState): string {
       let pending = null;
       // Real mouse events only, like Facebook's React UI: ignore script clicks.
       const real = fn => e => { if (e.isTrusted) fn(e); };
-      for (const row of document.querySelectorAll(".row")) {
-        row.querySelector("[role=button]").addEventListener("click", real(() => {
-          pending = row;
-          document.getElementById("dlgtext").textContent =
-            "Remove " + row.querySelector("span").textContent + "? It will no longer have access to your information.";
-          document.getElementById("dlg").hidden = false;
-        }));
-      }
+      document.getElementById("list").addEventListener("click", real(e => {
+        const button = e.target.closest("[role=button]");
+        const row = button && button.closest(".row");
+        if (!row) return;
+        pending = row;
+        document.getElementById("dlgtitle").textContent = "Remove " + row.dataset.name + "?";
+        document.getElementById("dlgtext").textContent =
+          "This will remove connections between Facebook and " + row.dataset.name + ". It will no longer have access to your information.";
+        document.getElementById("notify").checked = true;
+        document.getElementById("dlg").hidden = false;
+      }));
       document.getElementById("cancel").addEventListener("click", real(() => { document.getElementById("dlg").hidden = true; }));
       document.getElementById("ok").addEventListener("click", real(() => {
         const row = pending;
@@ -597,8 +657,11 @@ export function respond(state: MockState, rawUrl: string): Reply | null {
     const { index, base } = googleAccount(state, path);
     const rest = base ? path.slice(base.length) : path;
     if (!state.google[index]) return { status: 302, location: "https://accounts.google.com/ServiceLogin?authuser=" + index };
-    if (rest === "/connections" || rest === "/connections/") return { body: googleList(state, index) };
+    if (rest === "/connections" || rest === "/connections/") return { body: googleList(state, index, base) };
     if (rest === "/connections/link") return { body: googleDetail(state, index, base, url.searchParams.get("id") || "") };
+    if (rest === "/linkedapps" || rest === "/linkedapps/") return { body: googleList(state, index, base) };
+    const overview = rest.match(/^\/linkedapps\/overview\/([^/]+)$/);
+    if (overview) return { body: googleDetail(state, index, base, decodeURIComponent(overview[1])) };
     return { body: html("Google Account", "<h1>Google Account</h1>") };
   }
 
@@ -606,7 +669,7 @@ export function respond(state: MockState, rawUrl: string): Reply | null {
     if (path === "/login" || path === "/session") return { body: githubLogin() };
     if (state.loggedOut.has("github")) return { status: 302, location: "https://github.com/login?return_to=" + encodeURIComponent(path) };
     if (path === "/settings/applications") return { body: githubOauthList(state) };
-    if (path === "/settings/apps/authorizations") return { body: githubAuthzList(state) };
+    if (path === "/settings/apps/authorizations") return { body: state.githubSudo ? githubSudoPage() : githubAuthzList(state) };
     if (path === "/settings/installations") return { body: githubInstallList(state) };
     let m = path.match(/^\/settings\/connections\/applications\/([^/]+)$/);
     if (m) {

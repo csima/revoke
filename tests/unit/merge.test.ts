@@ -93,6 +93,19 @@ describe("mergeSync", () => {
     expect(next.map(a => a.id).sort()).toEqual(["google_a", "google_old"]);
   });
 
+  it("keeps stored apps from a list the sync could not read", () => {
+    const stored = [
+      app({ id: "github_git", platform: "github", kind: "oauth" }),
+      app({ id: "github_gone", platform: "github", kind: "oauth" }),
+      app({ id: "github_ghapp_vercel", platform: "github", kind: "github-app-authorization", notes: "n" }),
+    ];
+    const unread = ["github-app-authorization"];
+    const next = mergeSync(stored, [app({ id: "github_git", platform: "github", kind: "oauth" })], "github", "",
+      { keep: a => !!a.kind && unread.includes(a.kind) });
+    expect(next.map(a => a.id).sort()).toEqual(["github_ghapp_vercel", "github_git"]);
+    expect(next.find(a => a.id === "github_ghapp_vercel")!.notes).toBe("n");
+  });
+
   it("only touches the synced account", () => {
     const stored = [
       app({ id: "google_a" }),

@@ -29,18 +29,23 @@ export function SyncScreen({ rows, navStatus, stopping, onDone, onHide, onStop, 
   const found = rows.reduce((n, r) => n + (rowState(r) === "ok" ? r.synced || 0 : 0), 0);
   const needLogin = rows.filter(r => rowState(r) === "needs-login");
   const failed = rows.filter(r => ["wrong-page", "error"].includes(rowState(r)));
+  const partial = rows.filter(r => rowState(r) === "ok" && r.notice);
+  const partialNote = partial.length
+    ? `${partial.map(r => platformLabel(r.platform)).join(", ")} ${partial.length === 1 ? "was" : "were"} read in part — see the note below.`
+    : "";
   const queued = rows.some(r => r.pending && r.queued);
   const pct = rows.length ? Math.round((finished / rows.length) * 100) : 0;
 
   const summary = !allDone
-    ? "Revoke opens each platform's settings page in a background tab and reads the list. Nothing is changed."
+    ? "Revoke reads each platform's settings page. Facebook opens visibly for pagination; leave Chrome and its tab active until scanning finishes. Nothing is changed."
     : needLogin.length || failed.length
       ? [
-          needLogin.length ? `${needLogin.map(r => platformLabel(r.platform)).join(", ")} need${needLogin.length === 1 ? "s" : ""} you to sign in first.` : "",
+          needLogin.length ? `${needLogin.map(r => platformLabel(r.platform)).join(", ")} need${needLogin.length === 1 ? "s" : ""} sign-in or account verification first.` : "",
           failed.length ? `${failed.map(r => platformLabel(r.platform)).join(", ")} couldn't be read.` : "",
           "Fix those, then retry just that platform.",
+          partialNote,
         ].filter(Boolean).join(" ")
-      : "Every platform was read.";
+      : partialNote || "Every platform was read.";
 
   return (
     <div className="screen" data-testid="sync-overlay" data-all-done={allDone ? "true" : "false"} style={{ zIndex: 200 }}>
@@ -81,7 +86,7 @@ export function SyncScreen({ rows, navStatus, stopping, onDone, onHide, onStop, 
                     {state === "pending" && r.queued && "Queued"}
                     {state === "skipped" && "Not synced — stopped"}
                     {state === "ok" && `${plural(r.synced, "app")} found`}
-                    {state === "needs-login" && "You're signed out, so there's nothing to read"}
+                    {state === "needs-login" && "Sign-in or account verification is required before this list can be read"}
                     {state === "wrong-page" && `Landed on ${r.pageTitle ? `"${r.pageTitle}"` : "an unexpected page"}`}
                     {state === "error" && (r.error || "Couldn't read this platform")}
                   </span>
@@ -107,6 +112,15 @@ export function SyncScreen({ rows, navStatus, stopping, onDone, onHide, onStop, 
                   <button type="button" className="btn btn-ink grow"
                     onClick={() => { void chrome.tabs.create({ url: r.loginUrl!, active: true }); }}>Sign in to {label}</button>
                   <button type="button" className="btn" data-testid={`sync-refresh-${r.platform}`} onClick={() => onRetry(r.platform)}>Retry</button>
+                </div>
+              )}
+              {state === "ok" && r.notice && (
+                <div className="stack" style={{ gap: 8 }} data-testid={`sync-notice-${r.platform}`}>
+                  <p className="small">{r.notice}</p>
+                  {r.noticeUrl && (
+                    <button type="button" className="btn"
+                      onClick={() => { void chrome.tabs.create({ url: r.noticeUrl!, active: true }); }}>Open it on {label}</button>
+                  )}
                 </div>
               )}
               {state === "wrong-page" && (

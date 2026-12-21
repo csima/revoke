@@ -1,161 +1,102 @@
-// Facebook → Settings → Apps and Websites. The DOM is obfuscated, but every
-// connected-app row uniquely contains "Added on <date>" (settings-nav rows do
-// not). We climb from each app logo to the nearest ancestor carrying that text
-// and take the name preceding it. Covers both Active and Expired apps.
-// Self-contained page function — see the note at the top of detail.ts.
-//
-// The React UI ignores synthetic clicks, so the revoke ops only return viewport
-// coordinates; the service worker delivers real mouse input via CDP.
+// Self-contained Facebook Apps and Websites dispatcher. All coordinates are
+// checked against the actual hit target; hidden duplicate controls never count.
+export type FacebookOp = "list" | "state" | "moreCoords" | "pagination" | "scrollMore" | "listRemoveCoords" | "dialogRemoveCoords" | "detailRemoveCoords" | "notificationCoords";
 
-export type FacebookOp = "list" | "state" | "listRemoveCoords" | "dialogRemoveCoords" | "detailRemoveCoords";
-
-export function facebookPage(op: FacebookOp, name?: string): any {
-  const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
-  const isLogin = () => {
-    const u = window.location.href;
-    const t = document.title.toLowerCase();
-    return (
-      u.includes("/login") || u.includes("/r.php") || u.includes("/checkpoint") ||
-      t === "facebook" || t.includes("log in") || t.includes("log into facebook") ||
-      !!document.querySelector("#email[name='email'], input[name='pass'], [data-testid='royal_login_button']")
-    );
+export function facebookPage(op: FacebookOp, name?: string, targetHref?: string): any {
+  const text = (e: Element) => ((e as HTMLElement).innerText || e.textContent || '').trim();
+  const label = (e: Element) => (e.getAttribute('aria-label') ||
+    (e.getAttribute('aria-labelledby') || '').split(/\s+/).map(id => document.getElementById(id)?.textContent || '').join(' ').trim() ||
+    Array.from((e as HTMLInputElement).labels || []).map(l => text(l)).join(' ').trim() || text(e)).trim();
+  const shown = (e: Element) => {
+    const r = e.getBoundingClientRect(), s = getComputedStyle(e);
+    return r.width > 0 && r.height > 0 && s.visibility === 'visible' && s.display !== 'none' && !e.closest('[aria-hidden="true"]');
   };
-  const ADDED = /added on/i;
-  const rowOf = (start: Element, hops: number): HTMLElement | null => {
-    let el: HTMLElement | null = start.parentElement;
-    for (let i = 0; i < hops && el; i++) {
-      if (ADDED.test(el.textContent || "")) break;
-      el = el.parentElement;
+  const isLogin = () => /\/login|\/checkpoint|\/reauth/.test(location.pathname) || !!document.querySelector('#email[name="email"],input[name="pass"]');
+  const listRoute = () => /^\/settings\/?$/.test(location.pathname) && new URL(location.href).searchParams.get('tab') === 'applications';
+  type Row = { name: string; href: string; iconUrl: string | null; row: HTMLElement };
+  let rowCache: Row[] | undefined;
+  // Each injected operation observes one synchronous document state. Avoid
+  // repeatedly walking hundreds of rows for its readiness/identity checks.
+  const rows = (): Row[] => {
+    if (rowCache) return rowCache;
+    const out: Row[] = [];
+    const seen = new Set<string>();
+    for (const a of Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href*="/settings/applications/app_details/"]'))) {
+      if (seen.has(a.href)) continue;
+      let row: HTMLElement | null = a.parentElement;
+      for (let i = 0; i < 8 && row; i++, row = row.parentElement) {
+        // Row identity is structural text; innerText forces layout for every
+        // loaded grant and makes large paginated accounts prohibitively slow.
+        const t = (row.textContent || '').trim();
+        if (!/added on/i.test(t)) continue;
+        if (row.querySelectorAll('a[href*="/settings/applications/app_details/"]').length !== 1) break;
+        const nm = t.split(/added on/i)[0].trim();
+        if (nm && nm.length <= 120) { out.push({ name: nm, href: a.href, iconUrl: row.querySelector('img')?.src || null, row }); seen.add(a.href); }
+        break;
+      }
     }
-    return el && ADDED.test(el.textContent || "") ? el : null;
+    return rowCache = out;
   };
-  const rowName = (row: Element) => (row.textContent || "").split(ADDED)[0].trim();
-  const appRows = (root: ParentNode = document): HTMLElement[] => {
-    const out: HTMLElement[] = [];
-    const seenEl = new Set<Element>();
-    for (const img of Array.from(root.querySelectorAll("img"))) {
-      const el = rowOf(img, 7);
-      if (el && !seenEl.has(el)) { seenEl.add(el); out.push(el); }
-    }
-    return out;
+  const more = () => Array.from(document.querySelectorAll<HTMLElement>('button,[role="button"]')).filter(e => shown(e) && /^see more(?: apps and websites)?$/i.test(label(e)));
+  const ready = () => listRoute() && !isLogin() && /Apps and websites/i.test(document.body.innerText) &&
+    !more().length && !Array.from(document.querySelectorAll('button,[role="button"]')).some(e => shown(e) && /^loading/i.test(label(e))) && !Array.from(document.querySelectorAll('[role="progressbar"],[aria-busy="true"]')).some(shown) &&
+    !/something went wrong|could not load|unable to load/i.test(document.body.innerText) &&
+    (rows().length > 0 || /(?:no|haven.t.*any) apps (?:and|or) websites/i.test(document.body.innerText)) && rows().length === rawRowCount();
+  const rawRowCount = () => new Set(Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href*="/settings/applications/app_details/"]')).map(a => a.href)).size;
+  const match = () => name ? rows().filter(r => r.name === name && (!targetHref || r.href === targetHref)) : [];
+  const center = (el: HTMLElement, scroll = true) => {
+    if (scroll) el.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const r = el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+    const hit = document.elementFromPoint(x, y);
+    if (!shown(el) || !hit || !(el === hit || el.contains(hit)) || el.getAttribute('aria-disabled') === 'true') return null;
+    return { x, y };
   };
-  const center = (el: HTMLElement) => {
-    const r = el.getBoundingClientRect();
-    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+  if (op === 'pagination' || op === 'scrollMore') {
+    const ms = more();
+    const loading = Array.from(document.querySelectorAll('button,[role="button"]')).some(e => shown(e) && /^loading/i.test(label(e))) ||
+      Array.from(document.querySelectorAll('[role="progressbar"],[aria-busy="true"]')).some(shown);
+    const hydrated = document.readyState === 'complete' && listRoute() && !isLogin() && /Apps and websites/i.test(document.body.innerText) &&
+      !/something went wrong|could not load|unable to load/i.test(document.body.innerText) && rows().length === rawRowCount();
+    const button = hydrated && !loading && ms.length === 1 ? ms[0] : null;
+    if (op === 'scrollMore' && button) button.scrollIntoView({ block: 'center', behavior: 'instant' });
+    return { needsLogin: isLogin(), hydrated, loading, visible: document.visibilityState === 'visible', moreCount: ms.length, loadedRows: rawRowCount(), parsedRows: rows().length, ready: ready(),
+      point: button ? center(button, false) : null };
+  }
+  if (op === 'moreCoords') {
+    const ms = more(); return listRoute() && ms.length === 1 ? center(ms[0]) : null;
+  }
+  if (op === 'list') return {
+    apps: ready() ? rows().map(({ row: _row, ...r }) => ({ ...r, externalId: new URL(r.href).searchParams.get('app_id') })) : [],
+    needsLogin: isLogin(), ready: ready(), pageTotal: ready() ? rawRowCount() : null,
+    error: ready() || isLogin() ? undefined : 'Facebook list is incomplete or not ready; expand every page before scanning',
   };
-  const isRemove = (b: Element) =>
-    /^remove$/i.test((b.getAttribute("aria-label") || "").trim()) || /^remove$/i.test((b.textContent || "").trim());
-
-  if (op === "list") {
-    return (async () => {
-      if (isLogin()) return { apps: [], accountEmail: null, pageTotal: null, needsLogin: true };
-      // Scroll until the app-row count stabilizes (Active + Expired sections).
-      let prev = -1, stable = 0;
-      for (let i = 0; i < 40; i++) {
-        window.scrollTo(0, document.body.scrollHeight);
-        await sleep(500);
-        const n = appRows().length;
-        if (n === prev) { if (++stable >= 3) break; } else stable = 0;
-        prev = n;
-      }
-      const seen = new Set<string>();
-      const apps: Array<{ name: string; iconUrl: string | null }> = [];
-      for (const row of appRows()) {
-        const nm = rowName(row);
-        if (!nm || nm.length < 2 || nm.length > 80 || seen.has(nm)) continue;
-        seen.add(nm);
-        const img = row.querySelector("img") as HTMLImageElement | null;
-        apps.push({ name: nm, iconUrl: img?.src || null });
-      }
-      return { apps, accountEmail: null, pageTotal: null, needsLogin: isLogin() };
-    })();
+  if (op === 'state') return { needsLogin: isLogin(), ready: ready(), loadedRows: rawRowCount(), rows: ready() ? rows().length : 0, present: match().length > 0, ambiguous: match().length > 1 };
+  if (op === 'listRemoveCoords') {
+    const m = match(); if (!ready() || m.length !== 1) return null;
+    const bs = Array.from(m[0].row.querySelectorAll<HTMLElement>('button,[role="button"]')).filter(b => shown(b) && /^remove$/i.test(label(b)));
+    return bs.length === 1 ? center(bs[0]) : null;
   }
-
-  // The page itself has rendered — it is not a blank or half-loaded shell, is
-  // not still loading (no visible progress indicator) and is not reporting an
-  // error. Only then can "no apps listed" mean there are none.
-  const ready = () =>
-    document.readyState === "complete" && !isLogin() &&
-    !!document.querySelector("h1, h2, h3, [role='heading']") &&
-    !Array.from(document.querySelectorAll("[role='progressbar'], [aria-busy='true']")).some(el => {
-      const r = el.getBoundingClientRect();
-      return r.width > 0 && r.height > 0;
-    }) &&
-    !/something went wrong|try again|(couldn.t|could not|failed to|unable to) load/i.test(document.body?.innerText || "");
-
-  if (op === "state") {
-    const rows = appRows();
-    return { needsLogin: isLogin(), rows: rows.length, present: rows.some(r => rowName(r) === name), ready: ready() };
+  const modal = () => {
+    const ds = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"],[role="alertdialog"]')).filter(d => shown(d) && (label(d) === `Remove ${name}?` || Array.from(d.querySelectorAll('h1,h2,[role="heading"]')).some(h => text(h) === `Remove ${name}?`)));
+    return ds.length === 1 ? ds[0] : null;
+  };
+  if (op === 'notificationCoords') {
+    const d = modal(); if (!d) return null;
+    const boxes = Array.from(d.querySelectorAll<HTMLElement>('[role="checkbox"],input[type="checkbox"]')).filter(e => shown(e) && (e.getAttribute('aria-checked') === 'true' || (e as HTMLInputElement).checked));
+    // Opt out of provider notifications. Never opt into deleting posts/data.
+    const b = boxes.find(e => /allow facebook to notify/i.test(label(e)));
+    return b ? center(b) : null;
   }
-
-  if (op === "listRemoveCoords") {
-    return (async () => {
-      const btns = Array.from(document.querySelectorAll("[role='button'], button, a[role='link']")).filter(isRemove);
-      for (const btn of btns) {
-        // The row this button belongs to: its nearest ancestor that is, or
-        // contains, exactly one app row — and that row's name must equal the
-        // app's name. A substring test here could remove a different app.
-        let el: HTMLElement | null = btn as HTMLElement;
-        for (let i = 0; i < 10 && el; i++) {
-          const t = el.textContent || "";
-          if (ADDED.test(t)) {
-            if (t.length >= 300) break;
-            const inner = appRows(el).filter(r => el!.contains(r));
-            const names = inner.length ? inner.map(rowName) : [rowName(el)];
-            if (names.length === 1 && names[0] === name) {
-              (btn as HTMLElement).scrollIntoView({ block: "center" });
-              await sleep(400);
-              return center(btn as HTMLElement);
-            }
-            break; // this button belongs to some other row
-          }
-          el = el.parentElement;
-        }
-      }
-      return null;
-    })();
+  if (op === 'dialogRemoveCoords') {
+    const d = modal(); if (!d || !/connections between Facebook and/i.test(text(d))) return null;
+    if (Array.from(d.querySelectorAll('[role="checkbox"],input[type="checkbox"]')).some(e => e.getAttribute('aria-checked') === 'true' || (e as HTMLInputElement).checked)) return null;
+    const bs = Array.from(d.querySelectorAll<HTMLElement>('button,[role="button"]')).filter(e => shown(e) && /^remove$/i.test(label(e)));
+    return bs.length === 1 ? center(bs[0]) : null;
   }
-
-  if (op === "dialogRemoveCoords") {
-    return (async () => {
-      // Scope to the innermost confirm modal (smallest dialog with the confirm
-      // copy), then pick the RIGHTMOST "Remove" — the blue primary button. The
-      // first/left "Remove" sits next to Cancel and picking it closes the modal
-      // without removing anything.
-      const dialogs = Array.from(document.querySelectorAll("[role='dialog'], [role='alertdialog']")).filter(d => {
-        const t = d.textContent || "";
-        return /connections between facebook/i.test(t) || (/(no longer|are you sure|will no longer)/i.test(t) && t.includes(name || ""));
-      });
-      if (!dialogs.length) return null;
-      dialogs.sort((a, b) => { const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect(); return ra.width * ra.height - rb.width * rb.height; });
-      const modal = dialogs[0];
-      const removes = Array.from(modal.querySelectorAll("[role='button'], button")).filter(
-        b => /^remove$/i.test(((b.getAttribute("aria-label") || "") || (b.textContent || "")).trim()),
-      );
-      if (!removes.length) return null;
-      removes.sort((a, b) => b.getBoundingClientRect().left - a.getBoundingClientRect().left);
-      const btn = removes[0] as HTMLElement;
-      btn.scrollIntoView({ block: "center" });
-      await sleep(300);
-      return center(btn);
-    })();
+  if (op === 'detailRemoveCoords') {
+    if (!targetHref || location.href !== targetHref) return null;
+    const bs = Array.from(document.querySelectorAll<HTMLElement>('button,[role="button"]')).filter(e => shown(e) && label(e) === `Remove ${name} from your Apps and Websites`);
+    return bs.length === 1 ? center(bs[0]) : null;
   }
-
-  if (op === "detailRemoveCoords") {
-    return (async () => {
-      // Only valid on the app-detail page; the topmost "Remove" is the app-level one.
-      if (!location.href.includes("app_details") && !location.href.includes("app_id=")) return null;
-      window.scrollTo(0, 0);
-      await sleep(500);
-      const btns = Array.from(document.querySelectorAll("[role='button'], button, a[role='link']")).filter(isRemove);
-      if (!btns.length) return null;
-      btns.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
-      const btn = btns[0] as HTMLElement;
-      btn.scrollIntoView({ block: "center" });
-      await sleep(300);
-      return center(btn);
-    })();
-  }
-
   return null;
 }
